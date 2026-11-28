@@ -198,7 +198,9 @@ tag-validate verify <tag-location> [OPTIONS]
   expired as verified (revoked keys and later signatures still fail). Verifies
   with the `gpg` on `PATH`, ignoring `gpg.program`
 - `--skip-version-validation` - Skip version format validation (only check signature)
-- `--require-github` - Verify signing key is registered to a GitHub account
+- `--require-github` - Verify signing key is registered to a GitHub account.
+  A GPG signature whose key the runner lacks is verified against the
+  matching key registered to the account, unless `--trusted-gpg-keys` is set
 - `--require-owner OWNER[,OWNER...]` - GitHub username(s) or email(s) that must
   own the signing key (comma or space-separated). Implies `--require-github`
 - `--owner USER` / `-o` - GitHub username for key verification (optional,
@@ -451,10 +453,12 @@ Machine-readable JSON for automation:
 
 With `--trusted-gpg-keys`, `--require-fingerprint` or `--permit-expired-key`,
 `signature_details` of `verify` also carries `primary_fingerprint` (the
-primary key behind the signature), `key_source` (`supplied` or `keyring`)
-and `key_expired` (`true` when `--permit-expired-key` admitted an expired
-key). Set `TAG_VALIDATE_GPG_KEY_DETAILS=true` to report them without those
-options, as the action does; otherwise the JSON keeps its earlier shape.
+primary key behind the signature), `key_source` (`supplied`, `keyring`,
+or `github` when `--require-github` verified the tag against the signer's
+key on GitHub) and `key_expired` (`true` when `--permit-expired-key`
+admitted an expired key). Set `TAG_VALIDATE_GPG_KEY_DETAILS=true` to
+report them without those options, as the action does; otherwise the JSON
+keeps its earlier shape.
 
 ## Programmatic Usage
 

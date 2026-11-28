@@ -77,6 +77,19 @@ class WorkflowGitHubMixin(WorkflowContext):
             github_token: GitHub API token (optional)
             require_owners: Required owners the key must belong to (optional)
         """
+        if signature_info.type == "gpg-unverifiable":
+            # Reached with trusted_gpg_keys set, when no supplied key
+            # verifies the signature; no key is fetched from GitHub then
+            result.is_valid = False
+            error_msg = (
+                "GPG signature could not be verified, so its signing key "
+                "cannot be checked against GitHub"
+            )
+            if self.config.trusted_gpg_keys:
+                error_msg += " (no key in trusted_gpg_keys verifies it)"
+            result.add_error(error_msg)
+            logger.error(error_msg)
+            return
         if not (signature_info.type in ["gpg", "ssh"] and signature_info.verified):
             result.add_info("Skipping GitHub key verification (no valid signature)")
             return

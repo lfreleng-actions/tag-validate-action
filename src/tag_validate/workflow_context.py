@@ -11,10 +11,11 @@ populates, so each module type-checks in isolation.
 
 from pathlib import Path
 
-from .models import ValidationConfig, ValidationResult
+from .models import SignatureInfo, TagInfo, ValidationConfig, ValidationResult
 from .signature import SignatureDetector
 from .tag_operations import TagOperations
 from .validation import TagValidator
+from .workflow_types import _TagLocationRequest
 
 
 class WorkflowContext:
@@ -55,6 +56,29 @@ class WorkflowContext:
 
         Implemented by ValidationWorkflow; declared here because the
         tag-location mixins delegate back to it.
+        """
+        raise NotImplementedError
+
+    def _needs_github_gpg_verification(self, signature_info: SignatureInfo) -> bool:
+        """Whether a signature is to be verified against keys on GitHub.
+
+        Implemented by WorkflowGitHubGpgMixin; declared here because the
+        signature mixin calls it.
+        """
+        raise NotImplementedError
+
+    async def _verify_gpg_with_github(
+        self,
+        result: ValidationResult,
+        tag_name: str,
+        signature_info: SignatureInfo,
+        tag_info: TagInfo,
+        request: _TagLocationRequest,
+    ) -> SignatureInfo | None:
+        """Verify an unverifiable GPG signature against its GitHub key.
+
+        Implemented by WorkflowGitHubGpgMixin; declared here because the
+        signature mixin calls it.
         """
         raise NotImplementedError
 

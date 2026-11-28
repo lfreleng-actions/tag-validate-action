@@ -88,9 +88,12 @@ class SignatureInfo(BaseModel):
         default=None,
         description="Primary key fingerprint of the GPG key that made the signature",
     )
-    key_source: Literal["supplied", "keyring"] | None = Field(
+    key_source: Literal["supplied", "keyring", "github"] | None = Field(
         default=None,
-        description="GPG keys verified against: supplied keys or the default keyring",
+        description=(
+            "GPG keys verified against: supplied keys, the default keyring, "
+            "or the signer's key registered on GitHub"
+        ),
     )
     key_state: (
         Literal[

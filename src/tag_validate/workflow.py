@@ -49,10 +49,11 @@ from .tag_operations import TagOperations
 from .validation import TagValidator
 from .workflow_gates import WorkflowGatesMixin
 from .workflow_gerrit import WorkflowGerritMixin
-from .workflow_github import WorkflowGitHubMixin
+from .workflow_github_gpg import WorkflowGitHubGpgMixin
 from .workflow_location import WorkflowLocationMixin
 from .workflow_signature import WorkflowSignatureMixin
 from .workflow_summary import WorkflowSummaryMixin
+from .workflow_types import _TagLocationRequest
 from .workflow_version import WorkflowVersionMixin
 
 # GerritKeysClient, GitHubKeysClient and SignatureDetector are re-exported
@@ -71,7 +72,7 @@ logger = logging.getLogger(__name__)
 class ValidationWorkflow(
     WorkflowGatesMixin,
     WorkflowGerritMixin,
-    WorkflowGitHubMixin,
+    WorkflowGitHubGpgMixin,
     WorkflowLocationMixin,
     WorkflowSignatureMixin,
     WorkflowSummaryMixin,
@@ -233,12 +234,18 @@ class ValidationWorkflow(
             return result
 
         # Step 3: Detect and validate signature
-        signature_info = await self._run_signature_step(result, tag_name, tag_info)
+        signature_info = await self._run_signature_step(
+            result,
+            tag_name,
+            tag_info,
+            _TagLocationRequest(github_user, github_token, require_owners),
+        )
         if signature_info is None:
             return result
 
-        # Step 4: Verify key on GitHub (if requested and signature exists)
-        if self.config.require_github:
+        # Step 4: Verify key on GitHub (if requested and signature exists);
+        # a signature verified against a GitHub key is already registered
+        if self.config.require_github and signature_info.key_source != "github":
             await self._verify_github_key_step(
                 result,
                 signature_info,

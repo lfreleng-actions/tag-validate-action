@@ -11,6 +11,7 @@ git_ops module for secure execution.
 
 import logging
 import os
+import tempfile
 from pathlib import Path
 
 from dependamerge.git_ops import run_git
@@ -109,6 +110,38 @@ class SignatureDetector(GpgSignatureMixin, SshSignatureMixin):
             logger.error(f"Failed to detect signature on tag {tag_name}: {e}")
             raise SignatureDetectionError(
                 f"Signature detection failed for tag {tag_name}: {e}"
+            ) from e
+
+    async def detect_signature_with_key(
+        self,
+        tag_name: str,
+        armored_key: str,
+        *,
+        permit_expired_key: bool = False,
+    ) -> SignatureInfo:
+        """Verify a tag against one armoured public key fetched from GitHub.
+
+        The key is imported into a temporary keyring holding nothing
+        else; the default keyring is neither read nor changed. The
+        result reports ``key_source`` as ``github``.
+
+        Raises:
+            SignatureDetectionError: If the key cannot be used or
+                verification fails to run
+        """
+        try:
+            with tempfile.TemporaryDirectory(prefix="tag-validate-key-") as tmp:
+                key_file = Path(tmp) / "key.asc"
+                key_file.write_text(armored_key)
+                with temporary_keyring(key_file) as gnupg_home:
+                    return await self._detect_signature_with_home(
+                        tag_name, gnupg_home, permit_expired_key, "github"
+                    )
+        except Exception as e:
+            logger.error(f"Failed to verify tag {tag_name} against GitHub key: {e}")
+            raise SignatureDetectionError(
+                f"Signature verification against GitHub key failed for tag "
+                f"{tag_name}: {e}"
             ) from e
 
     @staticmethod

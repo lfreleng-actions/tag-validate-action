@@ -39,12 +39,9 @@ from tests.test_gpg_trust import (
 default_home = gpg_trust_tests.default_home
 signer = gpg_trust_tests.signer
 
-pytestmark = [
-    pytest.mark.skipif(shutil.which("gpg") is None, reason="GnuPG is not installed"),
-    pytest.mark.xfail(
-        strict=True, reason="GitHub GPG key verification not implemented"
-    ),
-]
+pytestmark = pytest.mark.skipif(
+    shutil.which("gpg") is None, reason="GnuPG is not installed"
+)
 
 TAGGER_EMAIL = "test@example.org"
 TOKEN = "test-token"
