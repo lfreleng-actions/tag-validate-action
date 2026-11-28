@@ -12,6 +12,7 @@ import logging
 from .gpg_trust import describe_key_state, normalize_fingerprint
 from .models import SignatureInfo, TagInfo, ValidationResult
 from .workflow_context import WorkflowContext
+from .workflow_types import _TagLocationRequest
 
 logger = logging.getLogger(__name__)
 
@@ -24,13 +25,19 @@ class WorkflowSignatureMixin(WorkflowContext):
         result: ValidationResult,
         tag_name: str,
         tag_info: TagInfo,
+        github: _TagLocationRequest | None = None,
     ) -> SignatureInfo | None:
         """Detect and validate the tag signature.
+
+        Under ``require_github``, a GPG signature whose key the runner
+        lacks is first verified against the signer's key on GitHub, so
+        the requirements below judge the verified signature.
 
         Args:
             result: Validation result to update
             tag_name: Name of the tag being validated
             tag_info: Fetched tag information
+            github: GitHub user, token and required owners (optional)
 
         Returns:
             The detected SignatureInfo when validation should continue, or
@@ -39,6 +46,18 @@ class WorkflowSignatureMixin(WorkflowContext):
         try:
             signature_info = await self._detect_signature(tag_name, tag_info)
             result.signature_info = signature_info
+
+            if github is not None and self._needs_github_gpg_verification(
+                signature_info
+            ):
+                verified = await self._verify_gpg_with_github(
+                    result, tag_name, signature_info, tag_info, github
+                )
+                if verified is None:
+                    result.is_valid = False
+                    return None
+                signature_info = verified
+                result.signature_info = signature_info
 
             if not self._check_signature_requirements(signature_info, result):
                 result.is_valid = False
@@ -181,6 +200,22 @@ class WorkflowSignatureMixin(WorkflowContext):
         logger.warning(f"Invalid signature: key_id={signature_info.key_id}")
         return False
 
+    def _signature_type_allowed(self, signature_info: SignatureInfo) -> bool:
+        """Whether the signature type is among the allowed types.
+
+        A GPG signature verified against the signer's key on GitHub was
+        unverifiable on the runner, so a caller allowing
+        ``gpg-unverifiable`` still accepts it.
+        """
+        allowed = self.config.allowed_signature_types or []
+        if signature_info.type in allowed:
+            return True
+        return (
+            signature_info.type == "gpg"
+            and signature_info.key_source == "github"
+            and "gpg-unverifiable" in allowed
+        )
+
     def _check_signature_type_requirements(
         self,
         signature_info: SignatureInfo,
@@ -198,7 +233,7 @@ class WorkflowSignatureMixin(WorkflowContext):
         # Check if specific signature types are allowed
         if self.config.allowed_signature_types:
             # Specific signature types were specified - check if current type is allowed
-            if signature_info.type not in self.config.allowed_signature_types:
+            if not self._signature_type_allowed(signature_info):
                 result.add_error(
                     f"Tag signature type '{signature_info.type}' is not allowed. "
                     f"Allowed types: {', '.join(self.config.allowed_signature_types)}"

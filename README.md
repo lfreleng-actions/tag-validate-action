@@ -290,6 +290,28 @@ the output to show auto-detection rather than explicit specification.
 **Note:** Use in combination with `require_owner` to verify the key belongs to
 specific GitHub user(s).
 
+**GPG keys the runner does not hold:** A GPG signature whose public key is
+not on the runner is `gpg-unverifiable`. With `require_github` (or
+`require_owner`) set, the action fetches the GPG keys registered to the
+required owners, or else to the tagger's account, selects the key whose key
+ID or subkey ID made the signature, and verifies the tag against that key
+alone in a temporary keyring. On success the tag reports `signing_type: gpg`
+with key source `github`, and still passes a `require_signed` list that
+names `gpg-unverifiable` without `gpg`. `require_fingerprint` applies to it
+like any other verified signature. An email address in `require_owner`
+must match the email of the verified signing key, as for a key the runner
+holds. The tag fails when no account resolves, no registered key matches,
+GitHub marks the key or its signing subkey revoked, the key has expired
+(unless `permit_expired_key` is set) or the signature does not verify. With
+`trusted_gpg_keys` set, the action fetches no key from GitHub: a signature
+the supplied keys do not verify fails `require_github`.
+
+**Behaviour change:** Earlier releases skipped the GitHub check for an
+unverifiable GPG signature, so any GPG-signed tag passed `require_github`.
+Such a tag now fails unless its key is registered to the resolved account.
+A tagger whose email maps to no GitHub account fails too, as for SSH; name
+the account with `require_owner` instead.
+
 #### `require_owner`
 
 Specifies one or more GitHub usernames or email addresses that must own the
@@ -1098,6 +1120,12 @@ tags signed with unknown or untrusted keys from bypassing signature requirements
 - A `gpg-unverifiable` signature means the key is not in your keyring
 - This may mean the key is untrusted or compromised
 - For production releases, accept verifiable signatures
+
+With `require_github` or `require_owner` set, a `gpg-unverifiable` signature
+is verified against the signer's GPG key registered on GitHub (see
+[`require_github`](#require_github)); a tag that passes this way reports
+`gpg` and passes `require_signed=gpg-unverifiable`, while one whose key is
+registered to nobody fails.
 
 **If you need to allow unverifiable signatures:**
 
