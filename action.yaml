@@ -180,8 +180,9 @@ inputs:
     default: 'false'
   use_local_action:
     description: >-
-      Use local repository action/code instead of the PyPI package.
-      Set to 'true' when testing changes in a fork or branch before merging.
+      Deprecated and ignored. The action always installs and runs its own
+      code at the commit the caller pins, with the dependencies its
+      uv.lock pins; this input is kept so existing callers keep working.
     required: false
     default: 'false'
   upload_json:
@@ -270,7 +271,6 @@ runs:
     # caller's if an earlier step put one there. A step env cannot unset
     # a variable, so stop here instead.
     - name: 'Check uv PATH setting'
-      if: inputs.use_local_action != 'true' && !contains(github.repository, 'lfreleng-actions/tag-validate-action')
       shell: bash
       run: |
         if [ -n "${UV_NO_MODIFY_PATH+set}" ]; then
@@ -288,7 +288,6 @@ runs:
     # Python version as "unknown", which nothing reads.
     - name: 'Install uv'
       id: setup-uv
-      if: inputs.use_local_action != 'true' && !contains(github.repository, 'lfreleng-actions/tag-validate-action')
       uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
       with:
         # The action's own checkout, outside the caller's workspace
@@ -305,66 +304,61 @@ runs:
         UV_PYTHON_ARCH: ''
         UV_PYTHON_INSTALL_DIR: "${{ runner.temp }}/tag-validate-action/python"
 
-    - name: 'Install local dependencies'
-      if: inputs.use_local_action == 'true' || contains(github.repository, 'lfreleng-actions/tag-validate-action')
+    # The action's own source, the tree the runner fetched for the ref
+    # the caller pinned, installed with the dependencies and build
+    # backend its uv.lock pins: the pinned commit is the code that runs.
+    - name: 'Install tag-validate'
+      id: install
       shell: bash
       env:
         PYTHON: ${{ steps.setup-python.outputs.python-path }}
+        UV: ${{ steps.setup-uv.outputs.uv-path }}
+        ACTION_REF: ${{ github.action_ref }}
       run: |
-        # Install dependencies without the package itself to avoid setuptools-scm issues.
-        # The steps that run the local code add src/ to sys.path
-        # themselves, so nothing is exported to the caller's later steps.
-        # -I ignores PYTHONPATH and the like, and keeps the working
-        # directory (the caller's workspace) off sys.path, but only for
-        # the interpreter it starts: pip runs build backends as plain
-        # subprocesses, which would inherit PYTHONHOME, PYTHONPATH and
-        # the rest, and PYTHONEXECUTABLE or __PYVENV_LAUNCHER__, which
-        # -I does not cover at all. So pip runs with an empty
-        # environment plus an allow-list holding no PYTHON* variable.
-        clean=()
-        for name in PATH HOME TMPDIR HTTP_PROXY HTTPS_PROXY ALL_PROXY \
-            NO_PROXY http_proxy https_proxy all_proxy no_proxy \
-            SSL_CERT_FILE SSL_CERT_DIR REQUESTS_CA_BUNDLE PIP_CERT \
-            PIP_INDEX_URL PIP_EXTRA_INDEX_URL PIP_TRUSTED_HOST; do
-          if [ -n "${!name+set}" ]; then clean+=("${name}=${!name}"); fi
-        done
-        env -i "${clean[@]}" "${PYTHON}" -I -m pip install "dependamerge>=0.1.19" "aiolimiter>=1.2.1" "httpx[http2]>=0.28.1" "pydantic>=2.12.5" "rich>=14.2.0" "typer>=0.21.1" "python-gnupg>=0.5.3" "cryptography>=46.0.3" "packaging>=24.2" "pygerrit2>=2.0.15"
+        # uv and the build backend start Python without -I, so drop
+        # every inherited setting that would load the caller's code,
+        # pick another interpreter or environment, or name the version.
+        # PYTHON, the trusted interpreter's path, is the step's own.
+        while IFS= read -r name; do
+          unset "${name}"
+        done < <(compgen -e | grep -E '^(PYTHON.+|__PYVENV_LAUNCHER__|VIRTUAL_ENV|CONDA_.*|UV_PYTHON.*|UV_SYSTEM_PYTHON|UV_MANAGED_PYTHON|UV_INTERNAL__.*|SETUPTOOLS_SCM_.*|VCS_VERSIONING_.*)$' || true)
 
-    - name: 'Verify Python module import'
-      if: inputs.use_local_action == 'true' || contains(github.repository, 'lfreleng-actions/tag-validate-action')
-      shell: bash
-      env:
-        ACTION_PATH: ${{ github.action_path }}
-        PYTHON: ${{ steps.setup-python.outputs.python-path }}
-      run: |
-        # -I keeps the working directory (the caller's workspace) off
-        # sys.path and ignores PYTHONPATH and the other PYTHON*
-        # variables. src/ is added to sys.path by the code itself.
-        # -I does not cover these two, which set sys.executable.
-        unset PYTHONEXECUTABLE __PYVENV_LAUNCHER__
-        SRC_DIR="${ACTION_PATH}/src"
-        # Test if the Python module can be imported
-        echo "🔍 Testing Python module import..."
-        echo "Python: ${PYTHON}"
-        echo "Python sys.path:"
-        "${PYTHON}" -I -c 'import sys; print("\n".join(sys.path))'
-        echo ""
-        echo "Attempting to import tag_validate module..."
-        "${PYTHON}" -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import tag_validate; print("✅ tag_validate module imported successfully"); print("Module location:", tag_validate.__file__)' "${SRC_DIR}" || {
-          echo "❌ Failed to import tag_validate module" >&2
-          echo "Directory contents of src/:" >&2
-          ls -la "${ACTION_PATH}/src/" || echo "src/ directory not found" >&2
-          echo "Directory contents of src/tag_validate/:" >&2
-          ls -la "${ACTION_PATH}/src/tag_validate/" || echo "src/tag_validate/ directory not found" >&2
-          exit 1
-        }
-        echo ""
-        echo "Testing CLI entry point..."
-        "${PYTHON}" -I "${ACTION_PATH}/scripts/run_local_cli.py" --version || {
-          echo "❌ Failed to run CLI --version" >&2
-          exit 1
-        }
-        echo "✅ All import tests passed"
+        # hatch-vcs takes the version from git, which the runner's copy
+        # of an action lacks. Name what runs instead: a release tag
+        # gives its version, a commit its abbreviated SHA.
+        version=""
+        for ref in "${ACTION_REF}" \
+          "$(git -C "${GITHUB_ACTION_PATH}" rev-parse HEAD 2>/dev/null || true)"
+        do
+          if [[ "${ref}" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            version="${BASH_REMATCH[1]}"
+            break
+          elif [[ "${ref}" =~ ^[0-9a-f]{40}$ ]]; then
+            version="0.0.0+g${ref:0:12}"
+            break
+          fi
+        done
+        export SETUPTOOLS_SCM_PRETEND_VERSION="${version:-0.0.0+dev}"
+        # Outside the action's directory and the caller's workspace.
+        venv="${RUNNER_TEMP}/tag-validate-action/venv"
+        export UV_PROJECT_ENVIRONMENT="${venv}"
+        export UV_CACHE_DIR="${RUNNER_TEMP}/tag-validate-action/cache"
+        # Locked wheels first: the dependencies, the build backend, and
+        # pygerrit2's build requirements (setuptools, pbr). --no-build
+        # stops any package building in an isolated environment, which
+        # would fetch the newest build requirements, not the locked ones.
+        # Then the two packages built from source, without isolation,
+        # against what the lock just installed: pygerrit2, which PyPI
+        # ships as an sdist only, and the project itself.
+        uv_args=(--project "${GITHUB_ACTION_PATH}" --no-config
+          --python "${PYTHON}" --locked --no-dev --group build --no-editable
+          --quiet)
+        "${UV}" sync "${uv_args[@]}" --no-install-project \
+          --no-install-package pygerrit2 --no-build
+        "${UV}" sync "${uv_args[@]}" --no-build-isolation-package pygerrit2 \
+          --no-build-isolation-package tag-validate
+        "${venv}/bin/python" -I "${venv}/bin/tag-validate" --version
+        echo "venv=${venv}" >> "$GITHUB_OUTPUT"
 
     - name: 'Fetch tag objects'
       shell: bash
@@ -428,7 +422,6 @@ runs:
         REQUIRE_FINGERPRINT="${INPUTS_REQUIRE_FINGERPRINT}"
         PERMIT_EXPIRED_KEY=$(printf '%s\n' "${INPUTS_PERMIT_EXPIRED_KEY}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
         DEBUG=$(printf '%s\n' "${INPUTS_DEBUG}" | tr '[:upper:]' '[:lower:]')
-        USE_LOCAL_ACTION=$(printf '%s\n' "${INPUTS_USE_LOCAL_ACTION}" | tr '[:upper:]' '[:lower:]')
         UPLOAD_JSON=$(printf '%s\n' "${INPUTS_UPLOAD_JSON}" | tr '[:upper:]' '[:lower:]')
         JSON_UPLOAD_FORMAT=$(printf '%s\n' "${INPUTS_JSON_UPLOAD_FORMAT}" | tr '[:upper:]' '[:lower:]')
         GITHUB_STEP_SUMMARY_ENABLED=$(printf '%s\n' "${INPUTS_GITHUB_STEP_SUMMARY}" | tr '[:upper:]' '[:lower:]')
@@ -614,27 +607,9 @@ runs:
           set -x
         fi
 
-        # Determine which CLI invocation method to use. Both run the
-        # trusted interpreter set up above, named by its absolute path.
-        if [[ "${USE_LOCAL_ACTION}" == "true" ]] || \
-           [[ "${GITHUB_REPOSITORY}" =~ lfreleng-actions/tag-validate-action ]]; then
-          # -I keeps the working directory off sys.path and ignores
-          # PYTHONPATH; the launcher adds src/ to sys.path itself.
-          CLI_CMD=("${PYTHON}" -I "${ACTION_PATH}/scripts/run_local_cli.py")
-          echo "Using local action code: ${CLI_CMD[*]}"
-        else
-          # Use PyPI package via uvx (uv tool run), on the trusted interpreter.
-          # The --quiet flag is critical to suppress uvx's download progress output,
-          # which would otherwise mix with the JSON output from tag-validate and cause parsing errors
-          # The CLI runs as a console script, which honours PYTHON*
-          # variables (PYTHONPATH, PYTHONHOME, ...); drop them all.
-          # PYTHON, the trusted interpreter's path, is the action's own.
-          while IFS= read -r name; do
-            unset "${name}"
-          done < <(compgen -e | grep -E '^(PYTHON.+|__PYVENV_LAUNCHER__)$' || true)
-          CLI_CMD=("${UV}" tool run --no-config --python "${PYTHON}" --quiet --from tag-validate tag-validate)
-          echo "Using PyPI package via uvx"
-        fi
+        # The action's own code, installed from its lock. -I keeps the
+        # working directory off sys.path and ignores PYTHON* settings.
+        CLI_CMD=("${VENV}/bin/python" -I "${VENV}/bin/tag-validate")
 
         # Execute validation and capture output
         # Display exact command being executed for debugging
@@ -848,9 +823,8 @@ runs:
 
         # Exit code is already set by Python script above
       env:
-        ACTION_PATH: ${{ github.action_path }}
         PYTHON: ${{ steps.setup-python.outputs.python-path }}
-        UV: ${{ steps.setup-uv.outputs.uv-path }}
+        VENV: ${{ steps.install.outputs.venv }}
         GITHUB_TOKEN: ${{ inputs.token }}
         GITHUB_SERVER_URL: ${{ inputs.github_server_url || env.GITHUB_SERVER_URL || 'https://github.com' }}
         GERRIT_USERNAME: ${{ inputs.gerrit_username || env.GERRIT_USERNAME }}
@@ -874,7 +848,6 @@ runs:
         # Report the GPG key fields in the JSON that feeds signing_key_fingerprint
         TAG_VALIDATE_GPG_KEY_DETAILS: 'true'
         INPUTS_DEBUG: ${{ inputs.debug }}
-        INPUTS_USE_LOCAL_ACTION: ${{ inputs.use_local_action }}
         INPUTS_UPLOAD_JSON: ${{ inputs.upload_json }}
         INPUTS_JSON_UPLOAD_FORMAT: ${{ inputs.json_upload_format }}
         INPUTS_GITHUB_STEP_SUMMARY: ${{ inputs.github_step_summary }}

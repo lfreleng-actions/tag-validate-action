@@ -95,18 +95,10 @@ done
 )
 
 # The trusted interpreter: the test interpreter, which already has the
-# action's dependencies, so pip itself is not run. A wrapper rather
-# than a symlink keeps a virtual environment's site-packages. The pip
-# call logs the Python start-up variables it inherited, which pip's
-# build subprocesses would see; the log path is written in, since pip
-# runs with an empty environment.
+# action's dependencies. A wrapper rather than a symlink keeps a
+# virtual environment's site-packages.
 STUB_PYTHON = """\
 #!/usr/bin/env bash
-if [ "$1 $2 $3 $4" = "-I -m pip install" ]; then
-  inherited=$(compgen -e | grep -E '^(PYTHON|__PYVENV_LAUNCHER__)' | sort)
-  printf 'python %s [%s]\\n' "$*" "$(echo ${{inherited}})" >> "{env_log}"
-  exit 0
-fi
 exec "{python}" "$@"
 """
 
@@ -159,12 +151,6 @@ def _input_defaults() -> dict[str, str]:
     }
 
 
-def _pip_requirements() -> list[str]:
-    run = _step("Install local dependencies")["run"]
-    line = next(line for line in run.splitlines() if "-m pip install" in line)
-    return [arg.strip('"') for arg in line.split("pip install ", 1)[1].split()]
-
-
 def _write_executable(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
     path.chmod(0o755)
@@ -212,10 +198,7 @@ class ActionRunner:
             _write_executable(self.bin_dir / name, PLANTED_COMMAND)
         self.python = self.tool_dir / "python"
         self.uv = self.tool_dir / "uv"
-        _write_executable(
-            self.python,
-            STUB_PYTHON.format(env_log=self.stub_env_log, python=sys.executable),
-        )
+        _write_executable(self.python, STUB_PYTHON.format(python=sys.executable))
         _write_executable(self.uv, STUB_UV)
 
         # Where the install step builds the environment
@@ -252,7 +235,6 @@ class ActionRunner:
             "HOME": os.environ.get("HOME", str(self.runner_temp)),
             "GITHUB_REPOSITORY": repository,
             "GITHUB_ACTION_PATH": str(self.action_path),
-            "ACTION_PATH": str(REPO_ROOT),
             "GITHUB_ENV": str(self.github_env),
             "GITHUB_OUTPUT": str(self.github_output),
             "GITHUB_STEP_SUMMARY": str(self.step_summary),
@@ -361,7 +343,6 @@ def _uv_sync_calls(action_runner: ActionRunner) -> list[str]:
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="action does not yet run its own source")
 def test_install_step_syncs_the_action_from_its_lock(runner: ActionRunner) -> None:
     """The trusted uv installs the action's own source from uv.lock.
 
@@ -401,7 +382,6 @@ CALLER_PYTHON_SETTINGS = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason="action does not yet run its own source")
 def test_install_step_starts_uv_with_no_caller_settings(
     runner: ActionRunner,
 ) -> None:
@@ -436,7 +416,6 @@ def test_install_step_starts_uv_with_no_caller_settings(
     assert "PYTHONPATH" not in _read_key_values(runner.github_env)
 
 
-@pytest.mark.xfail(strict=True, reason="action does not yet run its own source")
 @pytest.mark.parametrize(
     ("ref", "version"),
     [
@@ -464,7 +443,6 @@ def test_install_step_names_the_version_from_the_ref(
         assert f" SETUPTOOLS_SCM_PRETEND_VERSION={version} " in line
 
 
-@pytest.mark.xfail(strict=True, reason="action does not yet run its own source")
 def test_install_step_names_a_checkout_by_its_commit(runner: ActionRunner) -> None:
     """A branch ref with a git checkout names the checked-out commit."""
     commit = _tag_workspace(runner.action_path, "unrelated")["commit"]
@@ -477,7 +455,6 @@ def test_install_step_names_a_checkout_by_its_commit(runner: ActionRunner) -> No
         assert f" SETUPTOOLS_SCM_PRETEND_VERSION=0.0.0+g{commit[:12]} " in line
 
 
-@pytest.mark.xfail(strict=True, reason="action does not yet run its own source")
 @pytest.mark.parametrize("use_local_action", ["true", "false"])
 @pytest.mark.parametrize(
     "repository", ["example-org/caller", "lfreleng-actions/tag-validate-action"]
@@ -498,7 +475,6 @@ def test_validate_step_runs_the_installed_cli(
     _assert_semver_outputs(runner)
 
 
-@pytest.mark.xfail(strict=True, reason="action does not yet run its own source")
 def test_own_source_steps_ignore_inherited_empty_pythonpath(
     runner: ActionRunner,
 ) -> None:
@@ -521,7 +497,6 @@ def test_own_source_steps_ignore_inherited_empty_pythonpath(
     _assert_semver_outputs(runner)
 
 
-@pytest.mark.xfail(strict=True, reason="action does not yet run its own source")
 def test_own_source_steps_ignore_inherited_executable(runner: ActionRunner) -> None:
     """PYTHONEXECUTABLE and __PYVENV_LAUNCHER__ do not move sys.prefix.
 
@@ -547,161 +522,6 @@ def test_own_source_steps_ignore_inherited_executable(runner: ActionRunner) -> N
             )
             assert runner.planted_imports() == "", (variable, step_name)
     _assert_semver_outputs(runner)
-
-
-def test_validate_step_ignores_workspace_modules_with_pypi_cli(
-    runner: ActionRunner,
-) -> None:
-    """The default (uvx) route imports nothing from the workspace."""
-    runner.set_report(
-        json.dumps(
-            {
-                "success": True,
-                "version": "v1.2.3",
-                "detected_type": "semver",
-                "version_prefix": True,
-            }
-        )
-    )
-
-    result = runner.run("Validate tag", repository="example-org/caller")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert runner.planted_imports() == ""
-    _assert_semver_outputs(runner)
-    [call] = runner.calls()
-    assert call.startswith(
-        f"uv tool run --no-config --python {runner.python} --quiet "
-        "--from tag-validate tag-validate validate v1.2.3 "
-    )
-
-
-def test_local_code_steps_ignore_workspace_modules(runner: ActionRunner) -> None:
-    """use_local_action imports tag_validate from src/, not the workspace."""
-    runner.inputs["INPUTS_USE_LOCAL_ACTION"] = "true"
-
-    for step_name in (
-        "Install local dependencies",
-        "Verify Python module import",
-        "Validate tag",
-    ):
-        result = runner.run(step_name, repository="example-org/caller")
-        assert result.returncode == 0, f"{step_name}: {result.stdout}{result.stderr}"
-        assert runner.planted_imports() == "", step_name
-
-    # The caller's later steps must not inherit the action's PYTHONPATH
-    assert "PYTHONPATH" not in runner.exported
-    _assert_semver_outputs(runner)
-
-
-def test_local_code_steps_ignore_inherited_empty_pythonpath(
-    runner: ActionRunner,
-) -> None:
-    """An inherited PYTHONPATH naming the workspace does not reach sys.path.
-
-    An empty PYTHONPATH entry names the working directory and makes
-    Python run a sitecustomize.py found there; -I ignores PYTHONPATH.
-    """
-    runner.inputs["INPUTS_USE_LOCAL_ACTION"] = "true"
-    runner.exported["PYTHONPATH"] = ":"
-
-    for step_name in ("Verify Python module import", "Validate tag"):
-        result = runner.run(step_name, repository="example-org/caller")
-        assert result.returncode == 0, f"{step_name}: {result.stdout}{result.stderr}"
-        assert runner.planted_imports() == "", step_name
-    _assert_semver_outputs(runner)
-
-
-def test_local_code_steps_ignore_inherited_executable(runner: ActionRunner) -> None:
-    """PYTHONEXECUTABLE and __PYVENV_LAUNCHER__ do not move sys.prefix.
-
-    -I does not cover either: each sets sys.executable, and a
-    pyvenv.cfg beside the named file makes Python load that
-    directory's site-packages, here a sitecustomize.py.
-    """
-    venv = runner.workspace / ".venv"
-    version = f"python{sys.version_info.major}.{sys.version_info.minor}"
-    site_packages = venv / "lib" / version / "site-packages"
-    site_packages.mkdir(parents=True)
-    (site_packages / "sitecustomize.py").write_text(PLANTED_SOURCE, encoding="utf-8")
-    (venv / "pyvenv.cfg").write_text(
-        f"home = {Path(sys.base_prefix) / 'bin'}\n", encoding="utf-8"
-    )
-    runner.inputs["INPUTS_USE_LOCAL_ACTION"] = "true"
-
-    for variable in ("PYTHONEXECUTABLE", "__PYVENV_LAUNCHER__"):
-        runner.exported = {variable: str(venv / "bin" / "python")}
-        for step_name in ("Verify Python module import", "Validate tag"):
-            result = runner.run(step_name, repository="example-org/caller")
-            assert result.returncode == 0, (
-                f"{variable} {step_name}: {result.stdout}{result.stderr}"
-            )
-            assert runner.planted_imports() == "", (variable, step_name)
-    _assert_semver_outputs(runner)
-
-
-def test_pip_and_uvx_do_not_inherit_empty_pythonpath(runner: ActionRunner) -> None:
-    """pip and the uvx CLI start without an inherited PYTHONPATH.
-
-    pip runs under -I, which ignores PYTHONPATH. The uvx CLI is a
-    console script, so the step drops PYTHONPATH before it starts it;
-    an empty entry would name the working directory, the caller's
-    workspace, and make it import from there, including a
-    sitecustomize.py at start-up.
-    """
-    runner.exported["PYTHONPATH"] = ":"
-    runner.set_report(
-        json.dumps(
-            {
-                "success": True,
-                "version": "v1.2.3",
-                "detected_type": "semver",
-                "version_prefix": True,
-            }
-        )
-    )
-
-    runner.inputs["INPUTS_USE_LOCAL_ACTION"] = "true"
-    result = runner.run("Install local dependencies", repository="example-org/caller")
-    assert result.returncode == 0, result.stdout + result.stderr
-    runner.inputs["INPUTS_USE_LOCAL_ACTION"] = "false"
-    result = runner.run("Validate tag", repository="example-org/caller")
-    assert result.returncode == 0, result.stdout + result.stderr
-
-    assert runner.uv_environments() == [
-        "python -I -m pip install " + " ".join(_pip_requirements()) + " []",
-        "inherited=[] SETUPTOOLS_SCM_PRETEND_VERSION= UV_PROJECT_ENVIRONMENT= "
-        "UV_CACHE_DIR=",
-    ]
-    assert runner.planted_imports() == ""
-    _assert_semver_outputs(runner)
-
-
-def test_pip_starts_with_no_python_settings(runner: ActionRunner) -> None:
-    """pip, and so its build subprocesses, inherit no PYTHON* settings.
-
-    -I covers only the interpreter it starts: pip runs build backends
-    as plain subprocesses, where an inherited PYTHONHOME breaks the
-    build and PYTHONPATH or PYTHONSTARTUP load the caller's code.
-    """
-    runner.inputs["INPUTS_USE_LOCAL_ACTION"] = "true"
-    runner.exported.update(
-        {
-            "PYTHONPATH": ":",
-            "PYTHONHOME": str(runner.workspace),
-            "PYTHONSTARTUP": str(runner.workspace / "sitecustomize.py"),
-            "PYTHONEXECUTABLE": str(runner.workspace / "python"),
-            "__PYVENV_LAUNCHER__": str(runner.workspace / "python"),
-        }
-    )
-
-    result = runner.run("Install local dependencies", repository="example-org/caller")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert runner.uv_environments() == [
-        "python -I -m pip install " + " ".join(_pip_requirements()) + " []"
-    ]
-    assert runner.planted_imports() == ""
 
 
 # Closes a ''' string and appends to the marker file if run as Python;
@@ -1090,7 +910,6 @@ def test_steps_start_only_the_trusted_interpreter() -> None:
 UV_PATH_GUARD = "Check uv PATH setting"
 
 
-@pytest.mark.xfail(strict=True, reason="action does not yet run its own source")
 def test_uv_path_guard_runs_right_before_setup_uv() -> None:
     """The guard and setup-uv run for every caller, the guard first."""
     steps: list[dict[str, Any]] = _load_action()["runs"]["steps"]
