@@ -12,9 +12,10 @@ can assert that the action only ever loads its own code.
 Steps run as the runner runs composite bash steps
 (bash --noprofile --norc -eo pipefail), and values a step appends to
 GITHUB_ENV are passed on to the later steps. PYTHON and UV stand in
-for the setup-python and setup-uv outputs; python, python3, pip, uv
-and uvx on PATH are planted too, so a step that looks one up there
-records it.
+for the setup-python and setup-uv outputs, and a stand-in virtual
+environment for the one the install step builds; python, python3,
+pip, uv and uvx on PATH are planted too, so a step that looks one up
+there records it.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ACTION_YAML = REPO_ROOT / "action.yaml"
+INSTALL_STEP = "Install tag-validate"
 
 # Imported by the Python calls in action.yaml after start-up;
 # sitecustomize runs at start-up when the working directory is on
@@ -57,15 +59,32 @@ exit 97
 """
 PLANTED_COMMANDS = ("python", "python3", "pip", "uv", "uvx")
 
-# The uv stub logs the PYTHONPATH it was started with: the uvx console
-# script is a Python program run without -I, so a PYTHONPATH entry
-# naming the workspace would make it import from there.
-STUB_UV = """\
+# Variables that change how uv, the build backend or Python start, or
+# which interpreter or version they pick; none may reach uv from the
+# caller. PYTHON alone is left out: it is the step's own, naming the
+# trusted interpreter.
+INHERITED = (
+    "^(PYTHON.+|__PYVENV_LAUNCHER__|VIRTUAL_ENV|CONDA_.*|UV_PYTHON.*"
+    "|UV_SYSTEM_PYTHON|UV_MANAGED_PYTHON|UV_INTERNAL__.*"
+    "|SETUPTOOLS_SCM_.*|VCS_VERSIONING_.*)$"
+)
+
+# The trusted uv. It logs its arguments, and the variables above that
+# it started with, apart from the three the step sets, which it logs
+# with their values; it copies STUB_REPORT to a --json-file path.
+STUB_UV = (
+    """\
 #!/usr/bin/env bash
-# Stand-in for 'uv tool run ... tag-validate': copy STUB_REPORT to the
-# --json-file path.
-printf 'uv %s\\n' "${PYTHONPATH-<unset>}" >> "${STUB_ENV_LOG}"
-printf '%s\\n' "$*" >> "${STUB_ARGS_LOG}"
+printf 'uv %s\\n' "$*" >> "${STUB_ARGS_LOG}"
+own="SETUPTOOLS_SCM_PRETEND_VERSION UV_PROJECT_ENVIRONMENT UV_CACHE_DIR"
+inherited=$(compgen -e | grep -E '"""
+    + INHERITED
+    + """' | grep -vxE "${own// /|}" | sort)
+line="inherited=[$(echo ${inherited})]"
+for name in ${own}; do
+  line="${line} ${name}=${!name-}"
+done
+printf '%s\\n' "${line}" >> "${STUB_ENV_LOG}"
 while [ "$#" -gt 0 ]; do
   if [ "$1" = "--json-file" ]; then
     cp "${STUB_REPORT}" "$2"
@@ -73,6 +92,7 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 """
+)
 
 # The trusted interpreter: the test interpreter, which already has the
 # action's dependencies, so pip itself is not run. A wrapper rather
@@ -88,6 +108,32 @@ if [ "$1 $2 $3 $4" = "-I -m pip install" ]; then
   exit 0
 fi
 exec "{python}" "$@"
+"""
+
+# The installed environment's interpreter logs how it was started,
+# then runs the test interpreter.
+VENV_PYTHON = """\
+#!/usr/bin/env bash
+printf '%s %s\\n' "$0" "$*" >> "${{STUB_ARGS_LOG}}"
+exec "{python}" "$@"
+"""
+
+# The installed console script. With a report set, it stands in for
+# the CLI and copies the report to the --json-file path; otherwise it
+# runs the CLI, from the test interpreter's installed tag_validate.
+VENV_CLI = """\
+import os
+import runpy
+import shutil
+import sys
+
+report = os.environ.get("STUB_REPORT", "")
+if os.path.exists(report):
+    args = sys.argv[1:]
+    if "--json-file" in args:
+        shutil.copy(report, args[args.index("--json-file") + 1])
+    sys.exit(0)
+runpy.run_module("tag_validate.cli", run_name="__main__", alter_sys=True)
 """
 
 
@@ -141,13 +187,17 @@ class ActionRunner:
         self.runner_temp = tmp_path / "runner-temp"
         self.bin_dir = tmp_path / "bin"
         self.tool_dir = tmp_path / "tools"
+        # The runner's copy of the action: no .git
+        self.action_path = tmp_path / "action"
         for directory in (
             self.workspace,
             self.runner_temp,
             self.bin_dir,
             self.tool_dir,
+            self.action_path,
         ):
             directory.mkdir()
+        self.action_ref = "v1.2.3"
         self.marker = tmp_path / "planted-ran"
         self.github_env = tmp_path / "github-env"
         self.github_output = tmp_path / "github-output"
@@ -167,6 +217,14 @@ class ActionRunner:
             STUB_PYTHON.format(env_log=self.stub_env_log, python=sys.executable),
         )
         _write_executable(self.uv, STUB_UV)
+
+        # Where the install step builds the environment
+        self.venv = self.runner_temp / "tag-validate-action" / "venv"
+        (self.venv / "bin").mkdir(parents=True)
+        _write_executable(
+            self.venv / "bin" / "python", VENV_PYTHON.format(python=sys.executable)
+        )
+        (self.venv / "bin" / "tag-validate").write_text(VENV_CLI, encoding="utf-8")
 
         self.inputs = _input_defaults()
         self.exported: dict[str, str] = {}
@@ -193,11 +251,12 @@ class ActionRunner:
             ),
             "HOME": os.environ.get("HOME", str(self.runner_temp)),
             "GITHUB_REPOSITORY": repository,
+            "GITHUB_ACTION_PATH": str(self.action_path),
+            "ACTION_PATH": str(REPO_ROOT),
             "GITHUB_ENV": str(self.github_env),
             "GITHUB_OUTPUT": str(self.github_output),
             "GITHUB_STEP_SUMMARY": str(self.step_summary),
             "RUNNER_TEMP": str(self.runner_temp),
-            "ACTION_PATH": str(REPO_ROOT),
             "PLANTED_MARKER": str(self.marker),
             "STUB_REPORT": str(self.report),
             "STUB_ENV_LOG": str(self.stub_env_log),
@@ -212,6 +271,10 @@ class ActionRunner:
             env["PYTHON"] = str(self.python)
         if "UV" in step_env:
             env["UV"] = str(self.uv)
+        if "ACTION_REF" in step_env:
+            env["ACTION_REF"] = self.action_ref
+        if "VENV" in step_env:
+            env["VENV"] = str(self.venv)
 
         script = self.runner_temp / "step.sh"
         script.write_text(step["run"], encoding="utf-8")
@@ -228,11 +291,15 @@ class ActionRunner:
         self.exported.update(_read_key_values(self.github_env))
         return result
 
-    def uv_calls(self) -> list[str]:
-        """The arguments of each uv stub call."""
+    def calls(self) -> list[str]:
+        """The arguments of each uv call and each start of the CLI."""
         if not self.stub_args_log.exists():
             return []
         return self.stub_args_log.read_text(encoding="utf-8").splitlines()
+
+    def cli_prefix(self) -> str:
+        bin_dir = self.venv / "bin"
+        return f"{bin_dir / 'python'} -I {bin_dir / 'tag-validate'} "
 
     def planted_imports(self) -> str:
         if self.marker.exists():
@@ -242,12 +309,8 @@ class ActionRunner:
     def outputs(self) -> dict[str, str]:
         return _read_key_values(self.github_output)
 
-    def stub_pythonpaths(self) -> list[str]:
-        """The logged pip and uv calls.
-
-        The pip line lists the PYTHON* names pip inherited; each uv line,
-        the PYTHONPATH that call started with.
-        """
+    def uv_environments(self) -> list[str]:
+        """What each uv call inherited, and the values the step set."""
         if not self.stub_env_log.exists():
             return []
         return self.stub_env_log.read_text(encoding="utf-8").splitlines()
@@ -275,6 +338,217 @@ def _assert_semver_outputs(action_runner: ActionRunner) -> None:
     assert json.loads(pretty.read_text(encoding="utf-8"))["success"] is True
 
 
+SEMVER_REPORT = json.dumps(
+    {
+        "success": True,
+        "version": "v1.2.3",
+        "detected_type": "semver",
+        "version_prefix": True,
+    }
+)
+
+
+def _uv_sync_calls(action_runner: ActionRunner) -> list[str]:
+    common = (
+        f"sync --project {action_runner.action_path} --no-config "
+        f"--python {action_runner.python} --locked --no-dev --group build "
+        "--no-editable --quiet"
+    )
+    return [
+        f"uv {common} --no-install-project --no-install-package pygerrit2 --no-build",
+        f"uv {common} --no-build-isolation-package pygerrit2 "
+        "--no-build-isolation-package tag-validate",
+    ]
+
+
+@pytest.mark.xfail(strict=True, reason="action does not yet run its own source")
+def test_install_step_syncs_the_action_from_its_lock(runner: ActionRunner) -> None:
+    """The trusted uv installs the action's own source from uv.lock.
+
+    The first sync installs only locked wheels: the dependencies, the
+    build backend and pygerrit2's build requirements, building nothing.
+    The second builds pygerrit2, which PyPI ships as an sdist only, and
+    the project without isolation, against what the lock installed;
+    the installed CLI then runs under -I.
+    """
+    result = runner.run(INSTALL_STEP, repository="example-org/caller")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert runner.calls() == [
+        *_uv_sync_calls(runner),
+        runner.cli_prefix() + "--version",
+    ]
+    assert runner.outputs()["venv"] == str(runner.venv)
+    assert runner.planted_imports() == ""
+
+
+CALLER_PYTHON_SETTINGS = (
+    "PYTHONPATH",
+    "PYTHONHOME",
+    "PYTHONSTARTUP",
+    "PYTHONEXECUTABLE",
+    "__PYVENV_LAUNCHER__",
+    "VIRTUAL_ENV",
+    "CONDA_PREFIX",
+    "UV_PYTHON",
+    "UV_PYTHON_PREFERENCE",
+    "UV_SYSTEM_PYTHON",
+    "UV_MANAGED_PYTHON",
+    "UV_INTERNAL__PARENT_INTERPRETER",
+    "SETUPTOOLS_SCM_PRETEND_VERSION",
+    "SETUPTOOLS_SCM_PRETEND_VERSION_FOR_TAG_VALIDATE",
+    "VCS_VERSIONING_PRETEND_VERSION",
+)
+
+
+@pytest.mark.xfail(strict=True, reason="action does not yet run its own source")
+def test_install_step_starts_uv_with_no_caller_settings(
+    runner: ActionRunner,
+) -> None:
+    """uv, and the build backend it starts, inherit no caller settings.
+
+    uv and the backend start Python without -I, so an inherited
+    PYTHONPATH or PYTHONHOME would load the caller's code, and an
+    interpreter or version setting would pick what runs or is built.
+    """
+    runner.exported.update(
+        {name: str(runner.workspace) for name in CALLER_PYTHON_SETTINGS}
+    )
+    runner.exported.update(
+        {
+            "PYTHONPATH": ":",
+            "SETUPTOOLS_SCM_PRETEND_VERSION": "9.9.9",
+            "UV_PROJECT_ENVIRONMENT": str(runner.workspace / ".venv"),
+            "UV_CACHE_DIR": str(runner.workspace / "cache"),
+        }
+    )
+
+    result = runner.run(INSTALL_STEP, repository="example-org/caller")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    own = (
+        "SETUPTOOLS_SCM_PRETEND_VERSION=1.2.3 "
+        f"UV_PROJECT_ENVIRONMENT={runner.venv} "
+        f"UV_CACHE_DIR={runner.runner_temp / 'tag-validate-action' / 'cache'}"
+    )
+    assert runner.uv_environments() == [f"inherited=[] {own}"] * 2
+    assert runner.planted_imports() == ""
+    assert "PYTHONPATH" not in _read_key_values(runner.github_env)
+
+
+@pytest.mark.xfail(strict=True, reason="action does not yet run its own source")
+@pytest.mark.parametrize(
+    ("ref", "version"),
+    [
+        pytest.param("v1.2.3", "1.2.3", id="release-tag"),
+        pytest.param("1.2.3", "1.2.3", id="unprefixed-tag"),
+        pytest.param(
+            "0123456789abcdef0123456789abcdef01234567",
+            "0.0.0+g0123456789ab",
+            id="commit",
+        ),
+        pytest.param("main", "0.0.0+dev", id="branch"),
+        pytest.param("", "0.0.0+dev", id="no-ref"),
+    ],
+)
+def test_install_step_names_the_version_from_the_ref(
+    runner: ActionRunner, ref: str, version: str
+) -> None:
+    """Without git metadata, the pinned ref names the built version."""
+    runner.action_ref = ref
+
+    result = runner.run(INSTALL_STEP, repository="example-org/caller")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    for line in runner.uv_environments():
+        assert f" SETUPTOOLS_SCM_PRETEND_VERSION={version} " in line
+
+
+@pytest.mark.xfail(strict=True, reason="action does not yet run its own source")
+def test_install_step_names_a_checkout_by_its_commit(runner: ActionRunner) -> None:
+    """A branch ref with a git checkout names the checked-out commit."""
+    commit = _tag_workspace(runner.action_path, "unrelated")["commit"]
+    runner.action_ref = "main"
+
+    result = runner.run(INSTALL_STEP, repository="example-org/caller")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    for line in runner.uv_environments():
+        assert f" SETUPTOOLS_SCM_PRETEND_VERSION=0.0.0+g{commit[:12]} " in line
+
+
+@pytest.mark.xfail(strict=True, reason="action does not yet run its own source")
+@pytest.mark.parametrize("use_local_action", ["true", "false"])
+@pytest.mark.parametrize(
+    "repository", ["example-org/caller", "lfreleng-actions/tag-validate-action"]
+)
+def test_validate_step_runs_the_installed_cli(
+    runner: ActionRunner, use_local_action: str, repository: str
+) -> None:
+    """Every caller runs the installed CLI; use_local_action changes nothing."""
+    runner.inputs["INPUTS_USE_LOCAL_ACTION"] = use_local_action
+    runner.set_report(SEMVER_REPORT)
+
+    result = runner.run("Validate tag", repository=repository)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    [call] = runner.calls()
+    assert call.startswith(runner.cli_prefix() + "validate v1.2.3 ")
+    assert runner.planted_imports() == ""
+    _assert_semver_outputs(runner)
+
+
+@pytest.mark.xfail(strict=True, reason="action does not yet run its own source")
+def test_own_source_steps_ignore_inherited_empty_pythonpath(
+    runner: ActionRunner,
+) -> None:
+    """An inherited PYTHONPATH naming the workspace does not reach sys.path.
+
+    An empty PYTHONPATH entry names the working directory and makes
+    Python run a sitecustomize.py found there; -I ignores PYTHONPATH.
+    The CLI here is the real one, so it imports tag_validate, json and
+    the rest, none of them from the workspace.
+    """
+    runner.exported["PYTHONPATH"] = ":"
+
+    for step_name in (INSTALL_STEP, "Validate tag"):
+        result = runner.run(step_name, repository="example-org/caller")
+        assert result.returncode == 0, f"{step_name}: {result.stdout}{result.stderr}"
+        assert runner.planted_imports() == "", step_name
+
+    # The caller's later steps must not inherit the action's PYTHONPATH
+    assert "PYTHONPATH" not in _read_key_values(runner.github_env)
+    _assert_semver_outputs(runner)
+
+
+@pytest.mark.xfail(strict=True, reason="action does not yet run its own source")
+def test_own_source_steps_ignore_inherited_executable(runner: ActionRunner) -> None:
+    """PYTHONEXECUTABLE and __PYVENV_LAUNCHER__ do not move sys.prefix.
+
+    -I does not cover either: each sets sys.executable, and a
+    pyvenv.cfg beside the named file makes Python load that
+    directory's site-packages, here a sitecustomize.py.
+    """
+    venv = runner.workspace / ".venv"
+    version = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    site_packages = venv / "lib" / version / "site-packages"
+    site_packages.mkdir(parents=True)
+    (site_packages / "sitecustomize.py").write_text(PLANTED_SOURCE, encoding="utf-8")
+    (venv / "pyvenv.cfg").write_text(
+        f"home = {Path(sys.base_prefix) / 'bin'}\n", encoding="utf-8"
+    )
+
+    for variable in ("PYTHONEXECUTABLE", "__PYVENV_LAUNCHER__"):
+        runner.exported = {variable: str(venv / "bin" / "python")}
+        for step_name in (INSTALL_STEP, "Validate tag"):
+            result = runner.run(step_name, repository="example-org/caller")
+            assert result.returncode == 0, (
+                f"{variable} {step_name}: {result.stdout}{result.stderr}"
+            )
+            assert runner.planted_imports() == "", (variable, step_name)
+    _assert_semver_outputs(runner)
+
+
 def test_validate_step_ignores_workspace_modules_with_pypi_cli(
     runner: ActionRunner,
 ) -> None:
@@ -295,9 +569,9 @@ def test_validate_step_ignores_workspace_modules_with_pypi_cli(
     assert result.returncode == 0, result.stdout + result.stderr
     assert runner.planted_imports() == ""
     _assert_semver_outputs(runner)
-    [call] = runner.uv_calls()
+    [call] = runner.calls()
     assert call.startswith(
-        f"tool run --no-config --python {runner.python} --quiet "
+        f"uv tool run --no-config --python {runner.python} --quiet "
         "--from tag-validate tag-validate validate v1.2.3 "
     )
 
@@ -394,9 +668,10 @@ def test_pip_and_uvx_do_not_inherit_empty_pythonpath(runner: ActionRunner) -> No
     result = runner.run("Validate tag", repository="example-org/caller")
     assert result.returncode == 0, result.stdout + result.stderr
 
-    assert runner.stub_pythonpaths() == [
+    assert runner.uv_environments() == [
         "python -I -m pip install " + " ".join(_pip_requirements()) + " []",
-        "uv <unset>",
+        "inherited=[] SETUPTOOLS_SCM_PRETEND_VERSION= UV_PROJECT_ENVIRONMENT= "
+        "UV_CACHE_DIR=",
     ]
     assert runner.planted_imports() == ""
     _assert_semver_outputs(runner)
@@ -423,7 +698,7 @@ def test_pip_starts_with_no_python_settings(runner: ActionRunner) -> None:
     result = runner.run("Install local dependencies", repository="example-org/caller")
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert runner.stub_pythonpaths() == [
+    assert runner.uv_environments() == [
         "python -I -m pip install " + " ".join(_pip_requirements()) + " []"
     ]
     assert runner.planted_imports() == ""
@@ -464,7 +739,8 @@ def test_invalid_json_disables_upload(runner: ActionRunner) -> None:
     assert "Warning: Invalid JSON for artifact upload" in result.stderr
     assert "Continuing without artifact upload..." in result.stderr
     assert runner.outputs()["artifact_path"] == ""
-    assert not list(runner.runner_temp.glob("tag-validate-*"))
+    # The artefact directory is named after a timestamp
+    assert not list(runner.runner_temp.glob("tag-validate-[0-9]*"))
     assert runner.planted_imports() == ""
 
 
@@ -563,7 +839,7 @@ def test_push_time_reference_only_for_pushed_tag(
     result = runner.run("Validate tag", repository="example-org/caller")
 
     assert result.returncode == 0, result.stdout + result.stderr
-    [call] = runner.uv_calls()
+    [call] = runner.calls()
     assert " verify " in call
     assert (PUSH_REFERENCE in call) is expected
 
@@ -599,7 +875,7 @@ def test_push_time_reference_needs_local_pushed_tag(
     result = runner.run("Validate tag", repository="example-org/caller")
 
     assert result.returncode == 0, result.stdout + result.stderr
-    [call] = runner.uv_calls()
+    [call] = runner.calls()
     assert "--reference-time" not in call
 
 
@@ -798,8 +1074,10 @@ def test_steps_start_only_the_trusted_interpreter() -> None:
             assert not BARE_COMMAND.search(command), f"{name}: {line}"
             if '"${UV}"' in line:
                 assert env.get("UV") == TRUSTED_UV, name
-                assert '--python "${PYTHON}"' in line, f"{name}: {line}"
-                assert "--no-config" in line, f"{name}: {line}"
+                # The install step passes these through uv_args
+                uv_call = line.replace('"${uv_args[@]}"', step["run"])
+                assert '--python "${PYTHON}"' in uv_call, f"{name}: {line}"
+                assert "--no-config" in uv_call, f"{name}: {line}"
             for match in re.finditer(r'"\$\{PYTHON\}"', line):
                 assert env.get("PYTHON") == TRUSTED_PYTHON, name
                 before = line[: match.start()]
@@ -812,14 +1090,16 @@ def test_steps_start_only_the_trusted_interpreter() -> None:
 UV_PATH_GUARD = "Check uv PATH setting"
 
 
+@pytest.mark.xfail(strict=True, reason="action does not yet run its own source")
 def test_uv_path_guard_runs_right_before_setup_uv() -> None:
-    """The guard runs whenever setup-uv does, and just before it."""
+    """The guard and setup-uv run for every caller, the guard first."""
     steps: list[dict[str, Any]] = _load_action()["runs"]["steps"]
     names = [step.get("name") for step in steps]
     index = names.index("Install uv")
     guard = steps[index - 1]
     assert guard.get("name") == UV_PATH_GUARD
-    assert guard.get("if") == steps[index].get("if")
+    assert "if" not in guard
+    assert "if" not in steps[index]
 
 
 @pytest.mark.parametrize("value", ["", "1"])
