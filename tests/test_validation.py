@@ -105,7 +105,7 @@ class TestTagValidator:
         result = validator.validate_semver("v1.2.3", strict=True)
 
         assert not result.is_valid
-        assert "Strict SemVer does not allow 'v' prefix" in result.errors[0]
+        assert "Strict SemVer does not allow 'v' or 'V' prefix" in result.errors[0]
 
     def test_validate_semver_no_prefix_allowed(self):
         """Test SemVer validation when prefix is not allowed."""
@@ -344,7 +344,6 @@ class TestTagValidator:
         validator = TagValidator()
         assert validator.has_version_prefix("V1.2.3")
 
-    @pytest.mark.xfail(strict=True, reason="uppercase V prefix not yet accepted")
     def test_validate_version_semver_uppercase_prefix(self):
         """Test an uppercase 'V' SemVer tag validates as SemVer."""
         validator = TagValidator()
@@ -354,7 +353,6 @@ class TestTagValidator:
         assert result.version_type == "semver"
         assert result.has_prefix
 
-    @pytest.mark.xfail(strict=True, reason="uppercase V prefix not yet accepted")
     def test_validate_version_calver_uppercase_prefix(self):
         """Test uppercase 'V' CalVer tags validate as CalVer or both."""
         validator = TagValidator()
@@ -367,7 +365,6 @@ class TestTagValidator:
         assert calver.version_type == "calver"
         assert calver.has_prefix
 
-    @pytest.mark.xfail(strict=True, reason="uppercase V prefix not yet accepted")
     def test_validate_semver_strict_uppercase_prefix_fails(self):
         """Test strict SemVer rejects an uppercase 'V' prefix."""
         validator = TagValidator()
@@ -376,7 +373,6 @@ class TestTagValidator:
         assert not result.is_valid
         assert "does not allow" in result.errors[0]
 
-    @pytest.mark.xfail(strict=True, reason="uppercase V prefix not yet accepted")
     def test_validate_semver_uppercase_prefix_not_allowed(self):
         """Test SemVer rejects 'V' when the prefix is not allowed."""
         validator = TagValidator()
@@ -385,7 +381,6 @@ class TestTagValidator:
         assert not result.is_valid
         assert "not allowed" in result.errors[0]
 
-    @pytest.mark.xfail(strict=True, reason="uppercase V prefix not yet accepted")
     def test_validate_calver_uppercase_prefix_not_allowed(self):
         """Test CalVer rejects 'V' when the prefix is not allowed."""
         validator = TagValidator()
