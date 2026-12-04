@@ -22,6 +22,7 @@ from tag_validate.signature import (
     SignatureDetector,
     fingerprint_from_ssh_signature,
 )
+from tag_validate.signature_ssh import ssh_signing_facts
 
 # Sample git verify-tag outputs
 GOOD_GPG_SIGNATURE_OUTPUT = """gpg: Signature made Mon Jan  1 12:00:00 2024 PST
@@ -339,6 +340,8 @@ class TestExtractSSHFingerprint:
 # session rather than committed: a checked-in private key is key material
 # a secret scanner will (rightly) flag, however synthetic it is.
 SSH_KEY_TYPES = ["ed25519", "rsa", "ecdsa"]
+# Further ECDSA curves, as "ecdsa-<bits>", signed for the key facts alone.
+SSH_ECDSA_CURVES = ["ecdsa-384", "ecdsa-521"]
 
 ssh_keygen_required = pytest.mark.skipif(
     shutil.which("ssh-keygen") is None,
@@ -361,7 +364,8 @@ def ssh_signature_fixtures(tmp_path_factory):
     workdir = tmp_path_factory.mktemp("ssh-signatures")
     fixtures = {}
 
-    for key_type in SSH_KEY_TYPES:
+    for key_type in SSH_KEY_TYPES + SSH_ECDSA_CURVES:
+        algorithm, _, bits = key_type.partition("-")
         key_path = workdir / f"id_{key_type}"
         # -N "" leaves the key passphrase-less; it lives only in a
         # per-session temporary directory and never reaches the repo.
@@ -370,7 +374,8 @@ def ssh_signature_fixtures(tmp_path_factory):
                 "ssh-keygen",
                 "-q",
                 "-t",
-                key_type,
+                algorithm,
+                *(["-b", bits] if bits else []),
                 "-N",
                 "",
                 "-C",
@@ -479,6 +484,159 @@ class TestSSHSignatureFingerprintParsing:
 
         assert fingerprint == expected
         assert fingerprint != "SSH_SIGNATURE_PRESENT"
+
+
+@ssh_keygen_required
+class TestSSHSigningFactsFromRealSignatures:
+    """Key type and hash read from signatures made by ssh-keygen."""
+
+    @pytest.mark.parametrize(
+        "key_type,expected,hash_name",
+        [
+            ("ed25519", "ed25519", "sha512"),
+            ("rsa", "rsa", "sha512"),
+            ("ecdsa", "ecdsa-p256", "sha256"),
+            ("ecdsa-384", "ecdsa-p384", "sha384"),
+            ("ecdsa-521", "ecdsa-p521", "sha512"),
+        ],
+    )
+    def test_facts(self, ssh_signature_fixtures, key_type, expected, hash_name):
+        """ECDSA reports its curve's hash, not the SSHSIG sha512 prehash."""
+        signature, _ = ssh_signature_fixtures[key_type]
+
+        facts = ssh_signing_facts(signature)
+
+        assert facts is not None
+        assert facts.key_type == expected
+        assert facts.hash == hash_name
+        if key_type == "rsa":
+            assert facts.key_bits is not None and facts.key_bits >= 2048
+        else:
+            assert facts.key_bits is None
+
+    def test_certificate_reports_wrapped_key_hash(self, tmp_path):
+        """A P-384 certificate signature reports sha384, not the sha512 prehash."""
+
+        def keygen(*args: str) -> None:
+            subprocess.run(["ssh-keygen", "-q", *args], check=True, capture_output=True)
+
+        keygen("-t", "ed25519", "-N", "", "-f", str(tmp_path / "ca"))
+        keygen("-t", "ecdsa", "-b", "384", "-N", "", "-f", str(tmp_path / "id"))
+        keygen("-s", str(tmp_path / "ca"), "-I", "test", str(tmp_path / "id.pub"))
+        payload = tmp_path / "payload.txt"
+        payload.write_text("tag payload\n")
+        keygen(
+            "-Y", "sign", "-n", "git", "-f", str(tmp_path / "id-cert.pub"), str(payload)
+        )
+
+        facts = ssh_signing_facts(Path(f"{payload}.sig").read_text())
+
+        assert facts is not None
+        assert facts.key_type == "ecdsa-sha2-nistp384-cert-v01@openssh.com"
+        assert facts.hash == "sha384"
+
+
+def _certificate_signature(workdir: Path, key_args: list[str]) -> tuple[str, str]:
+    """Sign a payload with a CA-issued certificate and verify it.
+
+    Returns the armoured signature and ``ssh-keygen -Y verify``'s output.
+    """
+
+    def keygen(*args: str, stdin: str | None = None) -> str:
+        result = subprocess.run(
+            ["ssh-keygen", *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            input=stdin,
+        )
+        return result.stdout
+
+    ca, key = str(workdir / "ca"), str(workdir / "id")
+    keygen("-q", "-t", "ed25519", "-N", "", "-f", ca)
+    keygen("-q", *key_args, "-N", "", "-f", key)
+    keygen("-q", "-s", ca, "-I", "test", "-n", "test@example.org", f"{key}.pub")
+    payload = workdir / "payload.txt"
+    payload.write_text("tag payload\n")
+    keygen("-q", "-Y", "sign", "-n", "git", "-f", f"{key}-cert.pub", str(payload))
+    allowed = workdir / "allowed_signers"
+    ca_key = Path(f"{ca}.pub").read_text().strip()
+    allowed.write_text(f"test@example.org cert-authority {ca_key}\n")
+    signature = Path(f"{payload}.sig").read_text()
+    verify = ["-Y", "verify", "-f", str(allowed), "-I", "test@example.org"]
+    output = keygen(
+        *verify, "-n", "git", "-s", f"{payload}.sig", stdin=payload.read_text()
+    )
+    return signature, output
+
+
+@ssh_keygen_required
+class TestSSHCertificateVerifiedKey:
+    """A verified certificate keeps its facts; OpenSSH names its plain key."""
+
+    @staticmethod
+    async def _detect(tmp_path: Path, signature: str, verify_output: str):
+        verify = Mock(spec=CompletedProcess)
+        verify.stderr = verify_output
+        verify.stdout = ""
+        tag_object = Mock(spec=CompletedProcess)
+        tag_object.stdout = _tag_object_with(signature)
+
+        def run_git(args, **_kwargs):
+            return tag_object if "cat-file" in args else verify
+
+        with patch("tag_validate.signature.run_git", side_effect=run_git):
+            return await SignatureDetector(tmp_path).detect_signature("v1.0.0")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "key_args,key_type,hash_name",
+        [
+            (
+                ["-t", "ecdsa", "-b", "384"],
+                "ecdsa-sha2-nistp384-cert-v01@openssh.com",
+                "sha384",
+            ),
+            (
+                ["-t", "rsa", "-b", "3072"],
+                "ssh-rsa-cert-v01@openssh.com",
+                "sha512",
+            ),
+            (["-t", "ed25519"], "ssh-ed25519-cert-v01@openssh.com", "sha512"),
+        ],
+    )
+    async def test_verified_certificate_keeps_facts(
+        self, tmp_path, key_args, key_type, hash_name
+    ):
+        signature, output = _certificate_signature(tmp_path, key_args)
+        assert 'Good "git" signature' in output
+
+        info = await self._detect(tmp_path, signature, output)
+
+        assert info.type == "ssh"
+        assert info.verified is True
+        assert info.signing_key_type == key_type
+        assert info.signing_hash == hash_name
+
+    @pytest.mark.asyncio
+    async def test_certificate_not_verified_key_has_no_facts(self, tmp_path):
+        """A fingerprint other than the wrapped key's still clears the facts."""
+        signature, output = _certificate_signature(
+            tmp_path, ["-t", "ecdsa", "-b", "384"]
+        )
+        # The whole certificate's fingerprint is not what OpenSSH reports
+        certificate = fingerprint_from_ssh_signature(signature)
+        assert certificate is not None
+        reported = output.split("key ")[-1].strip()
+        assert reported != certificate
+
+        info = await self._detect(
+            tmp_path, signature, output.replace(reported, certificate)
+        )
+
+        assert info.type == "ssh"
+        assert info.signing_key_type is None
+        assert info.signing_hash is None
 
 
 class TestSSHSignatureFingerprintRejects:
