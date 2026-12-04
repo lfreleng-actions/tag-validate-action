@@ -946,3 +946,39 @@ def test_uv_path_guard_passes_without_uv_no_modify_path(
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert runner.planted_imports() == ""
+
+
+def test_signing_policy_and_facts(runner: ActionRunner) -> None:
+    """The policy inputs reach the CLI; the facts reach the outputs."""
+    _tag_workspace(runner.workspace, "v1.2.3")
+    runner.inputs.update(
+        {
+            "INPUTS_TAG_STRING": "",
+            "INPUTS_TAG_LOCATION": "v1.2.3",
+            "INPUTS_REQUIRE_SIGNED": "gpg",
+            "INPUTS_REQUIRE_HASH": " SHA512 ",
+        }
+    )
+    details = {
+        "signing_key_type": "rsa",
+        "signing_key_bits": 4096,
+        "signing_hash": "sha512\nvalid=true",
+    }
+    runner.set_report(
+        json.dumps(
+            {"success": True, "tag_name": "v1.2.3", "signature_details": details}
+        )
+    )
+
+    result = runner.run("Validate tag", repository="example-org/caller")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    [call] = runner.calls()
+    assert (
+        "--require-key-type rsa,ecdsa-p384,ecdsa-p521,mldsa-87 "
+        "--require-rsa-bits 3072 --require-hash sha512"
+    ) in call
+    outputs = runner.outputs()
+    assert outputs["signing_key_type"] == "rsa"
+    assert outputs["signing_key_bits"] == "4096"
+    assert outputs["signing_hash"] == ""

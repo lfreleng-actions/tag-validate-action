@@ -150,6 +150,12 @@ class WorkflowSummaryMixin(WorkflowContext):
                 lines.append(f"  Primary Fingerprint: {s.primary_fingerprint}")
             if s.key_source:
                 lines.append(f"  Key Source: {s.key_source}")
+            if s.signing_key_type:
+                lines.append(f"  Signing Key Type: {s.signing_key_type}")
+            if s.signing_key_bits:
+                lines.append(f"  Signing Key Bits: {s.signing_key_bits}")
+            if s.signing_hash:
+                lines.append(f"  Signature Hash: {s.signing_hash}")
             if s.key_expired:
                 lines.append(f"  Key Expired: {s.key_expiry} (permitted)")
         lines.append("")

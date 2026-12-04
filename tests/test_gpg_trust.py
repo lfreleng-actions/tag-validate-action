@@ -584,6 +584,9 @@ class TestSuppliedKeys:
             "signer_email",
             "key_id",
             "fingerprint",
+            "signing_key_type",
+            "signing_key_bits",
+            "signing_hash",
         }
 
         monkeypatch.setenv("TAG_VALIDATE_GPG_KEY_DETAILS", "true")
@@ -1201,4 +1204,6 @@ class TestSigningFacts:
 
         assert refused == 1
         assert any("require_key_type" in e for e in output["errors"])
+        assert output["signature_details"]["signing_key_type"] == "ed25519"
+        assert output["signature_details"]["signing_key_bits"] is None
         assert accepted == 0

@@ -242,6 +242,21 @@ outputs:
       Primary key fingerprint of the key that verified a GPG signature
       (empty unless the signature verified)
     value: ${{ steps.validate.outputs.signing_key_fingerprint }}
+  signing_key_type:
+    description: >-
+      Type of the key that signed the tag, such as rsa or ecdsa-p384
+      (empty when unsigned or unknown)
+    value: ${{ steps.validate.outputs.signing_key_type }}
+  signing_key_bits:
+    description: >-
+      RSA modulus size of the signing key, in bits (empty when the key
+      is not RSA, or its size is unknown)
+    value: ${{ steps.validate.outputs.signing_key_bits }}
+  signing_hash:
+    description: >-
+      Hash the tag signature was made over, such as sha512 (empty when
+      unsigned or unknown)
+    value: ${{ steps.validate.outputs.signing_hash }}
   development_tag:
     description: 'Set true if development/pre-release tag detected'
     value: ${{ steps.validate.outputs.development_tag }}
@@ -480,6 +495,9 @@ runs:
         version_prefix=false
         tag_name=
         signing_key_fingerprint=
+        signing_key_type=
+        signing_key_bits=
+        signing_hash=
         EOFOUTPUT
           exit 0
         else
@@ -783,6 +801,7 @@ runs:
         recent = ""
         latest = ""
         signing_key_fingerprint = ""
+        signing_facts = {"signing_key_type": "", "signing_key_bits": "", "signing_hash": ""}
 
         # Try to parse JSON if available
         if json_output:
@@ -831,6 +850,12 @@ runs:
                 details = data.get("signature_details") or {}
                 if data.get("signature_verified") is True and signature_type == "gpg":
                     signing_key_fingerprint = details.get("primary_fingerprint") or ""
+
+                # Signing-key facts, written only in their expected shape
+                for name in signing_facts:
+                    value = str(details.get(name) or "")
+                    if re.fullmatch(r"[a-z0-9][a-z0-9@._+-]{0,63}", value):
+                        signing_facts[name] = value
             except Exception as e:
                 print(f"Warning: Could not parse JSON output, using defaults: {e}", file=sys.stderr)
 
@@ -840,6 +865,8 @@ runs:
             f.write(f"tag_type={version_type}\n")
             f.write(f"signing_type={signature_type}\n")
             f.write(f"signing_key_fingerprint={signing_key_fingerprint}\n")
+            for name, value in signing_facts.items():
+                f.write(f"{name}={value}\n")
             f.write(f"development_tag={is_dev}\n")
             f.write(f"version_prefix={has_prefix}\n")
             f.write(f"tag_name={tag_name}\n")

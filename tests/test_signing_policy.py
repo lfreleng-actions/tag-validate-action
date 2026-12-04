@@ -496,3 +496,33 @@ class TestCliInputs:
         assert (
             option.lstrip("-").replace("-", "_") in json.loads(result.stdout)["error"]
         )
+
+
+class TestReporting:
+    """JSON, the console summary and the step summary carry the facts."""
+
+    def test_facts_reported(self):
+        from tag_validate.cli_verify_output import build_console_output
+        from tag_validate.github_summary import build_summary_markdown
+        from tag_validate.models import ValidationResult
+
+        config = ValidationConfig(require_signed=True)
+        result = ValidationResult(
+            tag_name="v1.0.0",
+            config=config,
+            signature_info=_signature("rsa", 2048, "sha256"),
+        )
+
+        details = build_console_output(result)["signature_details"]
+        assert details["signing_key_type"] == "rsa"
+        assert details["signing_key_bits"] == 2048
+        assert details["signing_hash"] == "sha256"
+
+        markdown = "\n".join(build_summary_markdown(result, "v1.0.0"))
+        assert "| **Signing Key Type** | `rsa` |" in markdown
+        assert "| **Signing Key Bits** | `2048` |" in markdown
+        assert "| **Signature Hash** | `sha256` |" in markdown
+
+        summary = ValidationWorkflow(config).create_validation_summary(result)
+        assert "Tag Signing ❌" in summary
+        assert "Signing Key Bits: 2048" in summary
