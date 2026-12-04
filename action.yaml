@@ -65,6 +65,28 @@ inputs:
       key expired still fail.
     required: false
     default: 'false'
+  require_key_type:
+    description: >-
+      Signing-key types accepted when require_signed demands a signature
+      (comma-separated): rsa, dsa, ecdsa-p256, ecdsa-p384, ecdsa-p521,
+      ed25519, ed448, mldsa-44, mldsa-65, mldsa-87. 'any' disables the
+      check. A key whose type or curve cannot be determined fails.
+    required: false
+    default: 'rsa,ecdsa-p384,ecdsa-p521,mldsa-87'
+  require_rsa_bits:
+    description: >-
+      Smallest RSA modulus accepted, in bits, when require_signed
+      demands a signature. '0' disables the check. An RSA key whose size
+      cannot be determined fails.
+    required: false
+    default: '3072'
+  require_hash:
+    description: >-
+      Signature hashes accepted when require_signed demands a signature
+      (comma-separated): sha1, sha224, sha256, sha384, sha512. 'any'
+      disables the check.
+    required: false
+    default: 'sha384,sha512'
   require_github:
     description: >-
       Requires that the signing key is registered to a GitHub account.
@@ -421,6 +443,11 @@ runs:
         # than silently disabling the gate
         REQUIRE_FINGERPRINT="${INPUTS_REQUIRE_FINGERPRINT}"
         PERMIT_EXPIRED_KEY=$(printf '%s\n' "${INPUTS_PERMIT_EXPIRED_KEY}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+        # Signing-key policy; the CLI parses the names and rejects
+        # unknown ones. A blank input takes the CLI's default policy.
+        REQUIRE_KEY_TYPE=$(printf '%s\n' "${INPUTS_REQUIRE_KEY_TYPE}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        REQUIRE_RSA_BITS=$(printf '%s\n' "${INPUTS_REQUIRE_RSA_BITS}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        REQUIRE_HASH=$(printf '%s\n' "${INPUTS_REQUIRE_HASH}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
         DEBUG=$(printf '%s\n' "${INPUTS_DEBUG}" | tr '[:upper:]' '[:lower:]')
         UPLOAD_JSON=$(printf '%s\n' "${INPUTS_UPLOAD_JSON}" | tr '[:upper:]' '[:lower:]')
         JSON_UPLOAD_FORMAT=$(printf '%s\n' "${INPUTS_JSON_UPLOAD_FORMAT}" | tr '[:upper:]' '[:lower:]')
@@ -523,6 +550,15 @@ runs:
         fi
         if [ "${PERMIT_EXPIRED_KEY}" = "true" ]; then
           VERIFY_ARGS+=("--permit-expired-key")
+        fi
+        if [ -n "${REQUIRE_KEY_TYPE}" ]; then
+          VERIFY_ARGS+=("--require-key-type" "${REQUIRE_KEY_TYPE}")
+        fi
+        if [ -n "${REQUIRE_RSA_BITS}" ]; then
+          VERIFY_ARGS+=("--require-rsa-bits" "${REQUIRE_RSA_BITS}")
+        fi
+        if [ -n "${REQUIRE_HASH}" ]; then
+          VERIFY_ARGS+=("--require-hash" "${REQUIRE_HASH}")
         fi
 
         # Add GitHub key verification if requested
@@ -845,6 +881,9 @@ runs:
         INPUTS_TRUSTED_GPG_KEYS: ${{ inputs.trusted_gpg_keys }}
         INPUTS_REQUIRE_FINGERPRINT: ${{ inputs.require_fingerprint }}
         INPUTS_PERMIT_EXPIRED_KEY: ${{ inputs.permit_expired_key }}
+        INPUTS_REQUIRE_KEY_TYPE: ${{ inputs.require_key_type }}
+        INPUTS_REQUIRE_RSA_BITS: ${{ inputs.require_rsa_bits }}
+        INPUTS_REQUIRE_HASH: ${{ inputs.require_hash }}
         # Report the GPG key fields in the JSON that feeds signing_key_fingerprint
         TAG_VALIDATE_GPG_KEY_DETAILS: 'true'
         INPUTS_DEBUG: ${{ inputs.debug }}

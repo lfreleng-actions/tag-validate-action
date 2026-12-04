@@ -103,6 +103,14 @@ class TestSshKeyTypeNames:
     def test_maps(self, name, expected):
         assert ssh_key_type(name) == expected
 
+    @pytest.mark.parametrize(
+        "name",
+        ["ecdsa-p384", "RSA", "mldsa-87", "ed25519"],
+    )
+    def test_unrecognised_name_spelt_like_a_policy_name_is_unknown(self, name):
+        """A raw wire name cannot pass as the algorithm its spelling names."""
+        assert ssh_key_type(name) is None
+
 
 def _fingerprint(public_key: bytes) -> str:
     digest = hashlib.sha256(public_key).digest()
@@ -379,6 +387,31 @@ class TestSshSigningFacts:
         assert facts is not None
         assert facts.key_type == expected
         assert facts.hash == "sha256"
+
+    @pytest.mark.parametrize("algorithm", [b"ecdsa-p384", b"ecdsa-p521", b"ed25519"])
+    def test_certificate_signature_named_like_a_policy_name_has_unknown_hash(
+        self, algorithm
+    ):
+        """Only a recognised SSH algorithm name gives a certificate its hash."""
+        armoured = _armour(
+            _string(b"ecdsa-sha2-nistp384-cert-v01@openssh.com") + _string(b"\x01"),
+            b"sha512",
+            _string(algorithm) + _string(b"\x00" * 16),
+        )
+
+        facts = ssh_signing_facts(armoured)
+
+        assert facts is not None
+        assert facts.hash is None
+
+    @pytest.mark.parametrize("name", [b"ecdsa-p384", b"mldsa-87"])
+    def test_key_named_like_a_policy_name_is_unknown(self, name):
+        """A block with no real key cannot borrow a policy name's facts."""
+        facts = ssh_signing_facts(_armour(_string(name), b"sha512"))
+
+        assert facts is not None
+        assert facts.key_type is None
+        assert facts.hash is None
 
     @pytest.mark.parametrize(
         "name", [b"ECDSA-SHA2-NISTP384", b" ecdsa-sha2-nistp384 ", b"Ssh-Ed25519"]

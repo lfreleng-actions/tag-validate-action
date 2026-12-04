@@ -19,6 +19,25 @@ HASH_NAMES = ("sha1", "sha224", "sha256", "sha384", "sha512")
 # The only message hashes the SSHSIG format allows (PROTOCOL.sshsig).
 SSHSIG_HASH_NAMES = frozenset({"sha256", "sha512"})
 
+# Key-type names the policy recognises.
+KEY_TYPE_NAMES = (
+    "rsa",
+    "dsa",
+    "ecdsa-p256",
+    "ecdsa-p384",
+    "ecdsa-p521",
+    "ed25519",
+    "ed448",
+    "mldsa-44",
+    "mldsa-65",
+    "mldsa-87",
+)
+
+# The default policy meets CNSA 1.0, and accepts the CNSA 2.0 target.
+DEFAULT_KEY_TYPES = ("rsa", "ecdsa-p384", "ecdsa-p521", "mldsa-87")
+DEFAULT_RSA_BITS = 3072
+DEFAULT_HASHES = ("sha384", "sha512")
+
 # Names taken from a signature are attacker-controlled, and end up in
 # step outputs and error messages, so anything outside this shape is
 # treated as unknown rather than echoed.
@@ -132,13 +151,14 @@ def ssh_key_type(name: str | bytes) -> str | None:
     returned in lower case: a name is matched whole, never by stripping
     a prefix or suffix. A name that becomes an SSH algorithm's only once
     lower-cased or trimmed, such as ``ECDSA-SHA2-NISTP384``, names no
-    algorithm, so it is unknown rather than passed off as that one.
+    algorithm, so it is unknown rather than passed off as that one; so
+    is a name spelt like a policy name, such as ``ecdsa-p384``.
     """
     raw = wire_text(name)
     if raw in _SSH_KEY_TYPES:
         return _SSH_KEY_TYPES[raw]
     key_name = safe_name(raw)
-    if key_name is None or key_name in _SSH_KEY_TYPES:
+    if key_name is None or key_name in _SSH_KEY_TYPES or key_name in KEY_TYPE_NAMES:
         return None
     return key_name
 

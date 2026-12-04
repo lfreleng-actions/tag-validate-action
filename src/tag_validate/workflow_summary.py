@@ -10,6 +10,7 @@ and key verification) shown by the CLI.
 from .display_utils import format_server_display, format_user_details
 from .gpg_trust import normalize_fingerprint
 from .models import SignatureInfo, ValidationConfig, ValidationResult
+from .signing_policy import config_policy, policy_applies, policy_errors
 from .workflow_context import WorkflowContext
 
 
@@ -129,7 +130,7 @@ class WorkflowSummaryMixin(WorkflowContext):
             or result.config.allowed_signature_types
             or result.config.require_fingerprints
         ):
-            signature_valid = self._check_signature_requirements_status(
+            signature_valid = self._signature_status(
                 result.signature_info, result.config
             )
             signature_status = " ✅" if signature_valid else " ❌"
@@ -326,3 +327,16 @@ class WorkflowSummaryMixin(WorkflowContext):
 
         # No signature requirements - always valid
         return True
+
+    def _signature_status(
+        self,
+        signature_info: SignatureInfo,
+        config: ValidationConfig,
+    ) -> bool:
+        """Whether the signature meets its type and signing-key policy."""
+        if not self._check_signature_requirements_status(signature_info, config):
+            return False
+        return not (
+            policy_applies(config, signature_info)
+            and policy_errors(signature_info, config_policy(config))
+        )

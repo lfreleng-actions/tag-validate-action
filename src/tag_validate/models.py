@@ -38,6 +38,7 @@ from .models_keys import (
     KeyVerificationResult,
     SSHKeyInfo,
 )
+from .signing_facts import DEFAULT_HASHES, DEFAULT_KEY_TYPES, DEFAULT_RSA_BITS
 
 
 class TagInfo(BaseModel):
@@ -145,6 +146,21 @@ class ValidationConfig(BaseModel):
     allowed_signature_types: list[str] | None = Field(
         default=None,
         description="Specific signature types allowed (gpg, ssh, gpg-unverifiable, unsigned)",
+    )
+
+    # Signing-key policy; None or 0 switches a check off
+    require_key_type: list[str] | None = Field(
+        default_factory=lambda: list(DEFAULT_KEY_TYPES),
+        description="Signing-key types accepted when a signature is required",
+    )
+    require_rsa_bits: int = Field(
+        default=DEFAULT_RSA_BITS,
+        ge=0,
+        description="Smallest RSA modulus accepted, in bits",
+    )
+    require_hash: list[str] | None = Field(
+        default_factory=lambda: list(DEFAULT_HASHES),
+        description="Signature hashes accepted when a signature is required",
     )
 
     # GPG key trust
