@@ -204,6 +204,8 @@ No tag found → check permit_missing
 
 ```text
 ✅ 2025.01.15
+✅ 2025.02
+✅ 24.04
 ✅ 25.1.0
 ✅ v2025.1.0-beta
 ❌ 2025 (missing month)

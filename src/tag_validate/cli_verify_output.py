@@ -69,7 +69,7 @@ def _version_details(result: Any) -> dict[str, Any]:
         "raw": result.version_info.raw,
         "normalized": result.version_info.normalized,
     }
-    if result.version_info.version_type == "semver":
+    if result.version_info.version_type in ("semver", "both"):
         details["semver"] = {
             "major": result.version_info.major,
             "minor": result.version_info.minor,

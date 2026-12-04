@@ -66,7 +66,7 @@ def _version_component_rows(version_info: VersionInfo, version_type: str) -> lis
             components_parts.append(str(version_info.month).zfill(2))
         if version_info.day:
             components_parts.append(str(version_info.day).zfill(2))
-        if version_info.micro:
+        if version_info.micro is not None:
             components_parts.append(str(version_info.micro))
         if components_parts:
             components = ".".join(components_parts)

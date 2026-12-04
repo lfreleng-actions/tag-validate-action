@@ -46,6 +46,8 @@ import pytest
 from typer.testing import CliRunner
 
 from tag_validate.cli import app
+from tag_validate.cli_verify_output import build_console_output, build_file_output
+from tag_validate.validation import TagValidator
 
 
 def strip_ansi_codes(text: str) -> str:
@@ -987,3 +989,35 @@ class TestVerifyPathOptionLocalDetection:
         assert result.exit_code == 0
         location = mock_workflow.validate_tag_location.call_args.kwargs["tag_location"]
         assert location == "owner/repo@v1.0.0"
+
+
+class TestVerifyVersionDetailsBothType:
+    """Both verify JSON payloads keep SemVer details for 'both' tags."""
+
+    @pytest.mark.parametrize("builder", [build_console_output, build_file_output])
+    @pytest.mark.parametrize(
+        ("tag", "expected"),
+        [("12.5.32", (12, 5, 32)), ("2025.1.0", (2025, 1, 0))],
+    )
+    def test_both_type_includes_semver_details(self, builder, tag, expected):
+        version_info = TagValidator().validate_version(tag)
+        assert version_info.version_type == "both"
+        result = Mock(
+            version_info=version_info,
+            signature_info=None,
+            key_verifications=[],
+            increment_check=None,
+            branch_check=None,
+            age_check=None,
+            latest_check=None,
+            errors=[],
+            warnings=[],
+            info=[],
+        )
+
+        output = builder(result)
+
+        semver = output["version_details"]["semver"]
+        assert (semver["major"], semver["minor"], semver["patch"]) == expected
+        assert semver["prerelease"] is None
+        assert semver["build_metadata"] is None

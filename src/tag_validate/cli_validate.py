@@ -238,6 +238,9 @@ def _build_file_output(result: VersionInfo) -> dict[str, Any]:
         output.update(_semver_fields(result))
     elif result.version_type == "calver":
         output.update(_calver_fields(result))
+    elif result.version_type == "both":
+        output.update(_semver_fields(result))
+        output.update(_reparsed_calver_fields(result))
 
     if not result.is_valid:
         output["errors"] = result.errors

@@ -50,10 +50,11 @@ class TagValidator(VersionSchemeMixin):
     ) -> VersionInfo:
         """Validate a version string and determine its type.
 
-        This is the main entry point for version validation. It attempts
-        to validate the tag as CalVer first if it starts with a year-like
-        number (>= 2000), otherwise tries SemVer first, and returns
-        comprehensive information about the version.
+        This is the main entry point for version validation. It validates
+        the tag as both SemVer and CalVer and returns comprehensive
+        information about the version. A tag valid under both schemes
+        (e.g., "2025.1.15" or "24.4.1") is typed "both" and carries the
+        SemVer components; one valid under neither is typed "other".
 
         Args:
             tag: Version string to validate (e.g., "v1.2.3", "2024.01.15")

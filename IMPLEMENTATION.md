@@ -194,11 +194,11 @@ on:
 
 #### Calendar Versioning (CalVer)
 
-**Pattern:** Flexible pattern supporting different CalVer schemes
-
-```regex
-^(\d{2}|\d{4})\.(\d{1}|\d{2})((\.|\_|-)[a-zA-Z][a-zA-Z0-9\.\-\_]*)?(\.(\d{1}|\d{2})((\.|\_|-)[a-zA-Z][a-zA-Z0-9\.\-\_]*)?)?$
-```
+**Pattern:** A four-digit or two-digit year and a month of 1 to 12,
+then optionally a third segment (a day of 1 to 31, or a micro version
+when 0 or above 31), a fourth micro segment after a day, and a modifier
+introduced by `-`, `.` or `_`. See `CALVER_PATTERN` in
+`src/tag_validate/validation_schemes.py`.
 
 **Valid Examples:**
 
@@ -212,14 +212,15 @@ on:
 
 - `2025` - Missing month component
 - `2025.13.01` - Invalid month (>12)
-- `25.1` - Ambiguous format (needs at least one more segment)
+- `2025.00.1` - Invalid month (0)
 
 #### Tags Matching Both Formats
 
 Some tags may match both SemVer and CalVer patterns. For example:
 
 - `2025.1.2` - Valid as both CalVer (YYYY.M.D) and SemVer (MAJOR.MINOR.PATCH)
-- `25.1.0` - Valid as both CalVer (YY.M.D) and SemVer (MAJOR.MINOR.PATCH)
+- `25.1.0` - Valid as both CalVer (YY.M.MICRO) and SemVer (MAJOR.MINOR.PATCH)
+- `24.4.1` - Valid as both CalVer (YY.M.D) and SemVer (MAJOR.MINOR.PATCH)
 
 When a tag matches both patterns, the `tag_type` output becomes `both`. This allows:
 

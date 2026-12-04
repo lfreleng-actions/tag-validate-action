@@ -408,6 +408,7 @@ Development tags are identified by the presence of keywords in the tag name:
 - `v2.1.0-beta.1`
 - `v3.0.0-rc1`
 - `2024.01.15-dev`
+- `2025.02.3_rc1`
 - `v1.2.3-snapshot`
 
 **Production tag examples that will pass:**
@@ -929,18 +930,33 @@ Uses the official regular expression from [semver.org](https://semver.org/):
 
 ### Calendar Versioning (CalVer)
 
-Uses a flexible pattern to support different CalVer schemes:
+Accepts these forms, with an optional `v` or `V` prefix:
 
-```regex
-^(\d{2}|\d{4})\.(\d{1}|\d{2})((\.|\_|-)[a-zA-Z][a-zA-Z0-9\.\-\_]*)?(\.(\d{1}|\d{2})((\.|\_|-)[a-zA-Z][a-zA-Z0-9\.\-\_]*)?)?$
-```
+- `YYYY.MM` or `YY.MM`: a four-digit or two-digit year, then the month
+- `YYYY.MM.DD`: a third segment of 1 to 31 is a day
+- `YYYY.MM.MICRO`: a third segment of 0 or above 31 is a micro version
+- `YYYY.MM.DD.MICRO`: with a fourth segment, the third must be a day
+  of 1 to 31
+
+The month must be 1 to 12, with or without a leading zero, so
+`2025.13.1` and `2025.00.1` are not CalVer. Any form may end in a
+modifier introduced by `-`, `.` or `_`, such as `-rc.1`, `.post1` or
+`_post1`.
 
 **Valid examples:**
 
 - `2025.01.15`
+- `2025.02`
+- `24.04`
 - `25.1.0`
-- `2025.1`
+- `2025.1.0`
+- `2025.02.3_post1`
 - `v2025.01.15-beta.1`
+
+A tag with a two-digit year, such as `24.4.1`, or a tag such as
+`2025.1.0`, is also valid SemVer, so the action reports its
+`tag_type` as `both`. Both `require_type: semver` and
+`require_type: calver` accept it.
 
 ### Development Tag Detection
 
@@ -1289,14 +1305,10 @@ Pass to `tag_string` whatever string the legacy step checked;
 4. **Its setup is heavier.** It sets up Python and uv and installs its
    own source with the dependencies its `uv.lock` pins, where the legacy
    actions ran one bash step.
-5. **Classification is not identical.** Known gaps: an uppercase `V`
-   prefix
-   ([#486](https://github.com/lfreleng-actions/tag-validate-action/issues/486)),
-   and the short-year, two-segment and `_`-modifier CalVer forms that the
-   CalVer action accepts
-   ([#487](https://github.com/lfreleng-actions/tag-validate-action/issues/487)).
-   `development_tag` uses this action's own markers, which also count
-   `test`.
+5. **Classification is not identical.** The CalVer action accepts a
+   month of 0 or above 12 (`2025.00.1`, `2025.13.1`); this action does
+   not treat those tags as CalVer. `development_tag` uses this action's
+   own markers, which also count `test`.
 
 ## Related Projects
 

@@ -244,15 +244,23 @@ class TestBothVersionTypeEdgeCases:
         assert result.exit_code == 0
         assert "BOTH" in result.stdout
 
-    def test_invalid_day_not_both(self):
-        """Test that invalid CalVer day prevents both classification."""
+    def test_zero_third_segment_both(self):
+        """Test that a third segment of 0 is a CalVer micro, so both."""
         validator = TagValidator()
 
-        # 2024.1.0 is valid SemVer but invalid CalVer (day must be 1-31)
+        # 2024.1.0 is valid SemVer and CalVer (micro version 0)
         result = validator.validate_version("2024.1.0")
 
         assert result.is_valid is True
-        assert result.version_type == "semver"  # Not both
+        assert result.version_type == "both"
+
+    @pytest.mark.parametrize("tag", ["24.4.1", "10.2.3", "2025.1.0"])
+    def test_short_year_semver_overlap_both(self, tag):
+        """Test that SemVer tags readable as CalVer are typed both."""
+        result = runner.invoke(app, ["validate", tag, "--require-type", "calver"])
+
+        assert result.exit_code == 0
+        assert "BOTH" in result.stdout
 
     def test_invalid_month_not_both(self):
         """Test that invalid CalVer month prevents both classification."""

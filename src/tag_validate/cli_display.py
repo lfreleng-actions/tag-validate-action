@@ -239,7 +239,7 @@ def _add_calver_rows(table: Table, version_info: Any) -> None:
     table.add_row("Month", str(version_info.month))
     if version_info.day:
         table.add_row("Day", str(version_info.day))
-    if version_info.micro:
+    if version_info.micro is not None:
         table.add_row("Micro", str(version_info.micro))
     if version_info.modifier:
         table.add_row("Modifier", version_info.modifier)

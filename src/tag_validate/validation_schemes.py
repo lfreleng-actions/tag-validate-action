@@ -59,16 +59,18 @@ class VersionSchemeMixin:
         re.VERBOSE,
     )
 
-    # CalVer pattern: [vV]?YYYY.MM.DD or YYYY.MM.MICRO
+    # CalVer pattern: [vV]?YYYY.MM or YY.MM, optionally followed by one
+    # or two numeric segments and a modifier
     CALVER_PATTERN = re.compile(
         r"^[vV]?"  # Optional 'v' or 'V' prefix
-        r"(?P<year>\d{4})"  # Year (4 digits)
+        r"(?P<year>\d{4}|\d{2})"  # Year (4 or 2 digits)
         r"\."
         r"(?P<month>0?[1-9]|1[0-2])"  # Month (1-12, optional leading zero)
-        r"\."
-        r"(?P<day_or_micro>\d{1,2})"  # Day (1-31) or micro version
-        r"(?:\.(?P<micro>\d+))?"  # Optional micro version
-        r"(?:-(?P<modifier>[a-zA-Z0-9.-]+))?"  # Optional modifier
+        r"(?:\.(?P<day_or_micro>\d+)"  # Optional day (1-31) or micro version
+        r"(?:\.(?P<micro>\d+))?)?"  # Optional micro after a day
+        r"(?:(?P<dash_sep>-)(?P<dash_modifier>[a-zA-Z0-9._-]+)"  # -modifier
+        r"|(?P<sep>[._])"  # or .modifier / _modifier
+        r"(?P<modifier>[0-9A-Za-z]+(?:[._-][0-9A-Za-z]+)*))?"
         r"$"
     )
 
@@ -184,16 +186,20 @@ class VersionSchemeMixin:
     ) -> VersionInfo:
         """Validate a Calendar Version string.
 
-        Supports common CalVer patterns:
+        Supports common CalVer patterns, with a four-digit (YYYY) or
+        two-digit (YY) year and a month of 1-12:
+        - YYYY.MM (e.g., 2025.02, 24.04)
         - YYYY.MM.DD (e.g., 2024.01.15)
-        - YYYY.MM.MICRO (e.g., 2024.01.42)
+        - YYYY.MM.MICRO (e.g., 2024.01.42, 2025.1.0)
         - YYYY.MM.DD.MICRO (e.g., 2024.01.15.1)
 
+        Any of these may end in a modifier introduced by '-', '.' or
+        '_' (e.g., 2025.02.3-rc.1, 2025.02.3.post1, 2025.02.3_post1).
+
         In three-component versions the third component is treated as
-        a day when it is 1-31 and as a micro/patch number when it is
-        greater than 31 (0 is rejected as an invalid day). The third
-        component is limited to two digits, so micro values above 99
-        require the YYYY.MM.DD.MICRO format.
+        a day when it is 1-31 and as a micro/patch number when it is 0
+        or greater than 31. In four-component versions the third
+        component must be a day of 1-31.
 
         Args:
             tag: Version string to validate
@@ -227,16 +233,22 @@ class VersionSchemeMixin:
                 raw=tag,
                 is_valid=False,
                 version_type="calver",
-                errors=["String does not match CalVer pattern (YYYY.MM.DD)"],
+                errors=["String does not match CalVer pattern (YYYY.MM[.DD])"],
             )
 
         # Extract components
         groups = match.groupdict()
-        year = int(groups["year"])
+        year_text = groups["year"]
+        year = int(year_text)
         month = int(groups["month"])
-        day_or_micro = int(groups["day_or_micro"])
-        micro = int(groups["micro"]) if groups.get("micro") else None
-        modifier = groups.get("modifier")
+        day_or_micro = (
+            int(groups["day_or_micro"]) if groups["day_or_micro"] is not None else None
+        )
+        micro = int(groups["micro"]) if groups["micro"] is not None else None
+        if groups["dash_sep"]:
+            modifier_sep, modifier = groups["dash_sep"], groups["dash_modifier"]
+        else:
+            modifier_sep, modifier = groups["sep"], groups["modifier"]
 
         # Validate month
         if not (1 <= month <= 12):
@@ -247,8 +259,15 @@ class VersionSchemeMixin:
                 errors=[f"Invalid month: {month} (must be 1-12)"],
             )
 
+        # Two-digit years keep their two digits (05.04 -> 05.4)
+        year_str = f"{year:02d}" if len(year_text) == 2 else str(year)
+
         # Validate day/micro component layout
-        if micro is not None:
+        day: int | None = None
+        if day_or_micro is None:
+            # YYYY.MM format
+            version_str = f"{year_str}.{month}"
+        elif micro is not None:
             # Four components: YYYY.MM.DD.MICRO (DD must be a valid day)
             if not (1 <= day_or_micro <= 31):
                 return VersionInfo(
@@ -261,25 +280,18 @@ class VersionSchemeMixin:
                     ],
                 )
             day = day_or_micro
-            version_str = f"{year}.{month}.{day}.{micro}"
-        elif day_or_micro <= 31:
-            # Likely YYYY.MM.DD format
-            if day_or_micro < 1:
-                return VersionInfo(
-                    raw=tag,
-                    is_valid=False,
-                    version_type="calver",
-                    errors=[f"Invalid day: {day_or_micro} (must be 1-31)"],
-                )
+            version_str = f"{year_str}.{month}.{day}.{micro}"
+        elif 1 <= day_or_micro <= 31:
+            # YYYY.MM.DD format
             day = day_or_micro
-            version_str = f"{year}.{month}.{day}"
+            version_str = f"{year_str}.{month}.{day}"
         else:
-            # YYYY.MM.MICRO format
-            day = None
-            version_str = f"{year}.{month}.{day_or_micro}"
+            # YYYY.MM.MICRO format (0 or above 31)
+            micro = day_or_micro
+            version_str = f"{year_str}.{month}.{micro}"
 
         if modifier:
-            version_str += f"-{modifier}"
+            version_str += f"{modifier_sep}{modifier}"
 
         # Check if development version
         is_dev = self.is_development_tag(tag)
@@ -294,7 +306,7 @@ class VersionSchemeMixin:
             year=year,
             month=month,
             day=day,
-            micro=day_or_micro if day is None else micro,
+            micro=micro,
             modifier=modifier,
             is_development=is_dev,
         )
@@ -323,8 +335,8 @@ class VersionSchemeMixin:
         """
         tag_lower = tag.lower()
         for suffix in self.DEV_SUFFIXES:
-            # Check for suffix in prerelease (e.g., -alpha, -beta.1)
-            if f"-{suffix}" in tag_lower or f".{suffix}" in tag_lower:
+            # Check for suffix after a separator (e.g., -alpha, .beta1, _rc1)
+            if any(f"{sep}{suffix}" in tag_lower for sep in "-._"):
                 logger.debug(
                     f"Tag '{tag}' identified as development version (suffix: {suffix})"
                 )

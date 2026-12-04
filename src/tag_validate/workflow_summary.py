@@ -99,7 +99,9 @@ class WorkflowSummaryMixin(WorkflowContext):
             if v.prerelease:
                 lines.append(f"  Prerelease: {v.prerelease}")
         elif v.version_type == "calver":
-            lines.append(f"  Date: {v.year}.{v.month}.{v.day or v.micro}")
+            parts = [v.year, v.month, v.day, v.micro]
+            date = ".".join(str(part) for part in parts if part is not None)
+            lines.append(f"  Date: {date}")
         if v.is_development:
             lines.append("  Development: Yes")
         lines.append("")

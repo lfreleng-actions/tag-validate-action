@@ -174,6 +174,12 @@ class TestCheckIncrement:
         assert info.incremental is True
         assert info.latest_tag == "2025.1.31"
 
+    def test_both_tag_increment_passes(self):
+        """A tag typed both passes over the previous patch release."""
+        info = check_increment("12.5.32", ["12.5.31"])
+        assert info.incremental is True
+        assert info.latest_tag == "12.5.31"
+
     def test_equal_tag_fails(self):
         """A tag equal in value to an existing tag is rejected."""
         info = check_increment("1.2.3", ["v1.2.3"])
