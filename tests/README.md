@@ -360,6 +360,40 @@ pytest tests/ --pdb
 pytest tests/ --durations=10
 ```
 
+## Fuzzing
+
+`tests/fuzz/` holds [Atheris](https://github.com/google/atheris) fuzz
+harnesses. Each checks its targets against the contracts their
+docstrings state:
+
+- `fuzz_version_tags.py`: `validate_version` against an independent
+  SemVer 2.0.0 parser and planted CalVer tags
+- `fuzz_tag_objects.py`: `parse_tag_location`, the tag object
+  extractors and `fingerprint_from_ssh_signature` with planted keys
+- `fuzz_netrc.py`: the `.netrc` tokenizer, parser, credential lookup
+  and host normalization, with planted entries
+
+Atheris is not a project dependency. Install it in the environment,
+then run a harness with libFuzzer options. With no input file it
+fuzzes from its seeds:
+
+```bash
+uv pip install atheris
+uv run python tests/fuzz/fuzz_version_tags.py -max_total_time=60
+```
+
+Pass a file, such as a crash file libFuzzer wrote, to run it once:
+
+```bash
+uv run python tests/fuzz/fuzz_netrc.py crash-0123abcd
+```
+
+`test_fuzz_harnesses.py` replays every seed and checks that each
+oracle rejects a wrong result, so the normal test run covers the
+harnesses without Atheris. When fuzzing finds a contract breach, fix
+it with a regression test in the target's test file and add the input
+to the harness seeds.
+
 ## Contributing
 
 When adding new features:
