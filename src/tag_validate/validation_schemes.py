@@ -285,8 +285,8 @@ class VersionSchemeMixin:
                 errors=[f"Invalid month: {month} (must be 1-12)"],
             )
 
-        # Two-digit years keep their two digits (05.04 -> 05.4)
-        year_str = f"{year:02d}" if len(year_text) == 2 else str(year)
+        # The year keeps its digits (05.04 -> 05.4, 0242.03 -> 0242.3)
+        year_str = year_text
 
         # Validate day/micro component layout
         day: int | None = None

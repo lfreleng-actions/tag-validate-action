@@ -707,6 +707,24 @@ class TestSchemeInputBoundaries:
         assert result.version_type == "semver"
         assert result.major == int("1" * 4300)
 
+    @pytest.mark.parametrize(
+        ("tag", "normalized"),
+        [
+            ("0242.03.3", "0242.3.3"),
+            ("v0099.1", "v0099.1"),
+            ("05.04", "05.4"),
+        ],
+    )
+    def test_calver_normalization_keeps_year_digits(self, tag, normalized):
+        """A normalized CalVer tag keeps its year width and validates again."""
+        validator = TagValidator()
+        result = validator.validate_calver(tag)
+
+        assert result.normalized == normalized
+        again = validator.validate_calver(normalized)
+        assert again.is_valid
+        assert again.normalized == normalized
+
 
 class TestVersionInfoModel:
     """Test VersionInfo model integration with validation."""
