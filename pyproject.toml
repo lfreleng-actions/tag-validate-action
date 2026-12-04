@@ -47,8 +47,8 @@ dependencies = [
   "python-gnupg>=0.5.3",      # GPG signature parsing
   "cryptography>=46.0.3",     # SSH key parsing and crypto operations
   "packaging>=24.2",          # Version parsing utilities
-  "pygerrit2>=2.0.15",        # Gerrit REST API client
-  "requests>=2.32.0",         # HTTP errors surfaced by pygerrit2
+  "python-gerrit-api>=3.1.0", # Gerrit REST API client
+  "requests>=2.32.0",         # Gerrit REST transport and its HTTP errors
 ]
 
 [project.urls]
@@ -79,7 +79,7 @@ tag-validate = "tag_validate.cli:app"
 # adding them as direct dependencies.
 [tool.uv]
 constraint-dependencies = [
-  # CVE-2026-59890 (GHSA-h35f-9h28-mq5c): pulled in transitively via pbr
+  # CVE-2026-59890 (GHSA-h35f-9h28-mq5c): pulled in transitively via setuptools-scm
   "setuptools>=83.0.0",
   # CVE-2026-7246 (GHSA-47fr-3ffg-hgmw): pulled in transitively via black
   "click>=8.3.3",
@@ -193,7 +193,8 @@ warn_unused_ignores = true
 # Ignore missing imports for specific packages without type stubs
 [[tool.mypy.overrides]]
 module = [
-    "pygerrit2.*",
+    "gerrit",
+    "gerrit.*",
 ]
 ignore_missing_imports = true
 

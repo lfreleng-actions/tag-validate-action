@@ -343,20 +343,17 @@ runs:
         venv="${RUNNER_TEMP}/tag-validate-action/venv"
         export UV_PROJECT_ENVIRONMENT="${venv}"
         export UV_CACHE_DIR="${RUNNER_TEMP}/tag-validate-action/cache"
-        # Locked wheels first: the dependencies, the build backend, and
-        # pygerrit2's build requirements (setuptools, pbr). --no-build
-        # stops any package building in an isolated environment, which
-        # would fetch the newest build requirements, not the locked ones.
-        # Then the two packages built from source, without isolation,
-        # against what the lock just installed: pygerrit2, which PyPI
-        # ships as an sdist only, and the project itself.
+        # Locked wheels first: the dependencies and the build backend.
+        # --no-build stops any package building in an isolated
+        # environment, which would fetch the newest build requirements,
+        # not the locked ones. Then the project itself, the one package
+        # built from source, without isolation, against what the lock
+        # just installed.
         uv_args=(--project "${GITHUB_ACTION_PATH}" --no-config
           --python "${PYTHON}" --locked --no-dev --group build --no-editable
           --quiet)
-        "${UV}" sync "${uv_args[@]}" --no-install-project \
-          --no-install-package pygerrit2 --no-build
-        "${UV}" sync "${uv_args[@]}" --no-build-isolation-package pygerrit2 \
-          --no-build-isolation-package tag-validate
+        "${UV}" sync "${uv_args[@]}" --no-install-project --no-build
+        "${UV}" sync "${uv_args[@]}" --no-build-isolation-package tag-validate
         "${venv}/bin/python" -I "${venv}/bin/tag-validate" --version
         echo "venv=${venv}" >> "$GITHUB_OUTPUT"
 

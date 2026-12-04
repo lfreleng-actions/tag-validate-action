@@ -88,8 +88,7 @@ class GerritKeyRegistryMixin(GerritAccountsMixin):
         rest = self._ensure_client()
 
         try:
-            # Use pygerrit2 to get SSH keys
-            # Note: pygerrit2 automatically adds /a/ when authenticated
+            # The REST client adds /a after the base URL when authenticated
             result = await asyncio.get_event_loop().run_in_executor(
                 None, lambda: rest.get(f"/accounts/{account_id}/sshkeys")
             )
@@ -142,7 +141,6 @@ class GerritKeyRegistryMixin(GerritAccountsMixin):
         rest = self._ensure_client()
 
         try:
-            # Use pygerrit2 to get GPG keys
             result = await asyncio.get_event_loop().run_in_executor(
                 None, lambda: rest.get(f"/accounts/{account_id}/gpgkeys")
             )
