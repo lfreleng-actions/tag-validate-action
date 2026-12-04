@@ -127,6 +127,8 @@ class TestCompareCalver:
             ("2025.1.15", "2025.1.16"),
             ("2025.1.15.1", "2025.1.15.2"),
             ("2025.1.15", "2025.1.15.1"),
+            ("2025.1.31", "2025.1.32"),
+            ("2025.1.15", "2025.1.40"),
         ],
     )
     def test_ordering(self, lower, higher):
@@ -165,6 +167,18 @@ class TestCheckIncrement:
         assert info.incremental is False
         assert info.latest_tag == "v2.0.0"
         assert any("lower than" in e for e in info.errors)
+
+    def test_calver_third_segment_above_31_passes(self):
+        """A third segment above 31 orders above one of 31."""
+        info = check_increment("2025.1.32", ["2025.1.31"])
+        assert info.incremental is True
+        assert info.latest_tag == "2025.1.31"
+
+    def test_both_tag_increment_passes(self):
+        """A tag typed both passes over the previous patch release."""
+        info = check_increment("12.5.32", ["12.5.31"])
+        assert info.incremental is True
+        assert info.latest_tag == "12.5.31"
 
     def test_equal_tag_fails(self):
         """A tag equal in value to an existing tag is rejected."""

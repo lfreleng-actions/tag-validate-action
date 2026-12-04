@@ -363,7 +363,9 @@ class TestValidationWorkflow:
         assert version_info.is_valid
         assert workflow._check_version_requirements(version_info) is False
 
-    @pytest.mark.parametrize("tag_name", ["v1.2.3-canary.1", "v1.2.3-rc1"])
+    @pytest.mark.parametrize(
+        "tag_name", ["v1.2.3-canary.1", "v1.2.3-rc1", "2025.02.3_rc1", "24.04_beta1"]
+    )
     def test_run_version_step_reject_development_without_type(self, tag_name):
         """Test reject_development fails a development tag with no require_type."""
         config = ValidationConfig(reject_development=True)
@@ -598,6 +600,35 @@ class TestValidationWorkflow:
         assert "v1.2.3" in summary
         assert "SEMVER" in summary
         assert "GPG" in summary
+
+    @pytest.mark.parametrize(
+        ("tag", "date", "components"),
+        [
+            ("2025.02", "2025.2", "2025.02"),
+            ("2024.01.0", "2024.1.0", "2024.01.0"),
+            ("2024.01.15", "2024.1.15", "2024.01.15"),
+            ("2024.01.15.1", "2024.1.15.1", "2024.01.15.1"),
+        ],
+    )
+    def test_calver_summary_omits_absent_components(self, tag, date, components):
+        """CalVer summaries show each component present, and no other."""
+        from tag_validate.github_summary import build_summary_markdown
+        from tag_validate.validation import TagValidator
+
+        config = ValidationConfig()
+        workflow = ValidationWorkflow(config)
+        version_info = TagValidator().validate_calver(tag)
+        assert version_info.is_valid
+        result = ValidationResult(
+            tag_name=tag, is_valid=True, config=config, version_info=version_info
+        )
+
+        summary = workflow.create_validation_summary(result)
+        assert f"  Date: {date}\n" in f"{summary}\n"
+        assert "None" not in summary
+
+        markdown = "\n".join(build_summary_markdown(result, tag))
+        assert f"| **Version Components** | `{components}` |" in markdown
 
     def test_create_validation_summary_failure(self):
         """Test creation of validation summary for failed validation."""

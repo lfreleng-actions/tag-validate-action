@@ -3,6 +3,8 @@
 
 """Tests for the validation module."""
 
+import pytest
+
 from tag_validate.validation import TagValidator
 
 
@@ -174,9 +176,10 @@ class TestTagValidator:
         validator = TagValidator()
         result = validator.validate_calver("2024.01.0")
 
-        # 2024.01.0 is not valid CalVer (day 0 is invalid)
-        assert not result.is_valid
-        assert "Invalid day" in str(result.errors)
+        # A third segment of 0 is a micro version, not a day
+        assert result.is_valid
+        assert result.day is None
+        assert result.micro == 0
 
     def test_validate_calver_with_modifier(self):
         """Test CalVer validation with modifier."""
@@ -232,7 +235,7 @@ class TestTagValidator:
     def test_validate_calver_invalid_format(self):
         """Test CalVer validation with invalid format."""
         validator = TagValidator()
-        result = validator.validate_calver("2024.01")
+        result = validator.validate_calver("2024")
 
         assert not result.is_valid
         assert "does not match CalVer pattern" in result.errors[0]
@@ -264,14 +267,14 @@ class TestTagValidator:
         assert result.version_type == "other"
 
     def test_validate_version_ambiguous_calver_semver(self):
-        """Test validate_version with ambiguous format (prefers SemVer)."""
+        """Test validate_version with a tag valid as SemVer and CalVer."""
         validator = TagValidator()
-        # 2024.1.0 could be CalVer or SemVer, should match SemVer first
         result = validator.validate_version("2024.1.0")
 
         assert result.is_valid
-        # SemVer is tried first
-        assert result.version_type == "semver"
+        assert result.version_type == "both"
+        # The SemVer components are reported
+        assert result.major == 2024
 
     # Development Version Tests
 
@@ -323,6 +326,22 @@ class TestTagValidator:
         validator = TagValidator()
         assert validator.is_development_tag("v1.2.3-canary.1")
 
+    @pytest.mark.parametrize(
+        "tag", ["2025.02.3_rc1", "24.04_beta1", "2025.02.3_post1_dev2"]
+    )
+    def test_is_development_tag_underscore_calver(self, tag):
+        """Test an underscore-separated CalVer development modifier is detected."""
+        validator = TagValidator()
+        assert validator.is_development_tag(tag)
+        result = validator.validate_version(tag)
+        assert result.version_type == "calver"
+        assert result.is_development
+
+    def test_is_development_tag_underscore_release_modifier(self):
+        """Test an underscore release modifier is not a development tag."""
+        validator = TagValidator()
+        assert not validator.is_development_tag("2025.02.3_post1")
+
     def test_is_development_tag_stable(self):
         """Test development tag detection with stable version."""
         validator = TagValidator()
@@ -361,6 +380,11 @@ class TestTagValidator:
         calver = validator.validate_version("V2025.02.3-rc.1")
         assert calver.version_type == "calver"
         assert calver.has_prefix
+
+        short_year = validator.validate_version("V24.04")
+        assert short_year.version_type == "calver"
+        assert short_year.has_prefix
+        assert short_year.year == 24
 
     def test_validate_semver_strict_uppercase_prefix_fails(self):
         """Test strict SemVer rejects an uppercase 'V' prefix."""
@@ -541,6 +565,87 @@ class TestTagValidator:
 
         assert result.is_valid
         assert result.build_metadata == "build.2024.01.15.sha.abc123"
+
+
+class TestCalVerAcceptedForms:
+    """Short-year, two-segment and '.'/'_'-modifier CalVer forms."""
+
+    @pytest.mark.parametrize(
+        "tag,expected_type",
+        [
+            ("2025.01.15", "calver"),
+            ("2025.02.3-rc.1", "calver"),
+            # Valid SemVer too (no leading zeros), so both
+            ("2024.12.31", "both"),
+            ("2025.1.15", "both"),
+            ("2025.02", "calver"),
+            ("24.04", "calver"),
+            ("24.04.1", "calver"),
+            ("25.02.3", "calver"),
+            ("2025.02.3_post1", "calver"),
+            ("2025.02.3.post1", "calver"),
+            ("2025.02.post1", "calver"),
+            ("2024.01.0", "calver"),
+            ("2025.1.0", "both"),
+            ("24.4.1", "both"),
+            ("10.2.3", "both"),
+            ("12.5.31", "both"),
+            ("25.1.0", "both"),
+            ("1.2.3", "semver"),
+            ("0.1.0", "semver"),
+            ("10.13.0", "semver"),
+            ("10.0.0", "semver"),
+            ("2025.13.1", "semver"),
+            # Valid SemVer, but a three-digit year is not CalVer
+            ("202.1.1", "semver"),
+            ("2025", "other"),
+            ("2025x02.3.0", "other"),
+            ("2025.02.", "other"),
+            ("2025.02.3-", "other"),
+            ("2025.00.1", "other"),
+        ],
+    )
+    def test_version_type(self, tag, expected_type):
+        """Each tag is typed by the schemes that accept it."""
+        result = TagValidator().validate_version(tag)
+
+        assert result.is_valid
+        assert result.version_type == expected_type
+
+    @pytest.mark.parametrize(
+        "tag,year,month,day,micro,modifier,normalized",
+        [
+            ("24.04", 24, 4, None, None, None, "24.4"),
+            ("2025.02", 2025, 2, None, None, None, "2025.2"),
+            ("2025.1.0", 2025, 1, None, 0, None, "2025.1.0"),
+            ("2025.02.3_post1", 2025, 2, 3, None, "post1", "2025.2.3_post1"),
+            ("05.04", 5, 4, None, None, None, "05.4"),
+            # Forms accepted before short years and '.'/'_' modifiers
+            ("2025.02.3-rc.1", 2025, 2, 3, None, "rc.1", "2025.2.3-rc.1"),
+            ("2024.01.42", 2024, 1, None, 42, None, "2024.1.42"),
+            ("2024.01.15.1", 2024, 1, 15, 1, None, "2024.1.15.1"),
+        ],
+    )
+    def test_components(self, tag, year, month, day, micro, modifier, normalized):
+        """Components and the normalized form are parsed as written."""
+        result = TagValidator().validate_calver(tag)
+
+        assert result.is_valid
+        assert (result.year, result.month, result.day, result.micro) == (
+            year,
+            month,
+            day,
+            micro,
+        )
+        assert result.modifier == modifier
+        assert result.normalized == normalized
+
+    def test_four_segments_require_day(self):
+        """With a fourth segment, the third must still be a day."""
+        result = TagValidator().validate_calver("2025.1.0.1")
+
+        assert not result.is_valid
+        assert "Invalid day" in result.errors[0]
 
 
 class TestVersionInfoModel:

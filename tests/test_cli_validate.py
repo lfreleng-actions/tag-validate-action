@@ -519,3 +519,35 @@ class TestValidateJSONOutput:
             assert output["version_type"] == "other"
         except json.JSONDecodeError:
             pytest.fail(f"Failed to parse JSON output: {result.stdout}")
+
+
+class TestValidateJsonFileBothType:
+    """--json-file keeps the SemVer fields of tags typed 'both'."""
+
+    @pytest.mark.parametrize(
+        ("version", "semver", "calver"),
+        [
+            ("12.5.32", (12, 5, 32), (12, 5, None, 32)),
+            ("2025.1.0", (2025, 1, 0), (2025, 1, None, 0)),
+        ],
+    )
+    def test_both_type_includes_semver_and_calver_fields(
+        self, tmp_path, version, semver, calver
+    ):
+        json_file = tmp_path / "out.json"
+        result = runner.invoke(
+            app, ["validate", version, "--json-file", str(json_file)]
+        )
+
+        assert result.exit_code == 0
+        output = json.loads(json_file.read_text(encoding="utf-8"))
+        assert output["detected_type"] == "both"
+        assert (output["major"], output["minor"], output["patch"]) == semver
+        assert output["prerelease"] is None
+        assert output["build_metadata"] is None
+        assert (
+            output["year"],
+            output["month"],
+            output["day"],
+            output["micro"],
+        ) == calver
