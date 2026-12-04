@@ -672,55 +672,10 @@ GitHub API calls support both authenticated and anonymous access:
 
 ## Migration Guide
 
-### From tag-validate-semantic-action
-
-**Old:**
-
-```yaml
-- uses: lfreleng-actions/tag-validate-semantic-action@v1
-  with:
-    string: ${{ github.ref_name }}
-    exit_on_fail: true
-    require_signed: gpg
-```
-
-**New:**
-
-```yaml
-- uses: lfreleng-actions/tag-validate-action@v1
-  with:
-    require_type: semver
-    require_signed: gpg
-```
-
-**Changes:**
-
-- `string` input removed (auto-detected from context)
-- `exit_on_fail` removed (always exits on fail)
-- `dev_version` output → `development_tag`
-- Added: `tag_type`, `version_prefix`, `tag_name` outputs
-
-### From tag-validate-calver-action
-
-**Old:**
-
-```yaml
-- uses: lfreleng-actions/tag-validate-calver-action@v1
-  with:
-    string: ${{ github.ref_name }}
-    require_signed: ssh
-```
-
-**New:**
-
-```yaml
-- uses: lfreleng-actions/tag-validate-action@v1
-  with:
-    require_type: calver
-    require_signed: ssh
-```
-
-**Changes:** Same as above
+[Migration from Previous Actions](README.md#migration-from-previous-actions)
+in the README covers moving from `tag-validate-semantic-action` and
+`tag-validate-calver-action`: replacement steps, input and output mappings,
+and the differences in behaviour.
 
 ## Best Practices
 
