@@ -507,7 +507,7 @@ wheels = [
 
 [[package]]
 name = "dependamerge"
-version = "0.17.3"
+version = "0.19.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiolimiter" },
@@ -520,9 +520,9 @@ dependencies = [
     { name = "typer" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/14/8d/9f8107630a6f13a6e22e96df47152442df7cef13674a4701e6aee20debcb/dependamerge-0.17.3.tar.gz", hash = "sha256:6a55f6ab504e23f589315748c7a825c16e9b97c400f49cc7d31b34f1db4e663f", size = 567267, upload-time = "2026-11-06T13:11:31.795Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/58/28/dcd197bd816ffd720e9b70a4ffb02dd2189476b05cd1172d4dc79f88ebc1/dependamerge-0.19.0.tar.gz", hash = "sha256:ffe7ffc9f220dcf287fcfef1ee29b94513f23181cef1e2da9df50766283cd8d7", size = 638279, upload-time = "2026-11-27T01:52:56.935Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/dd/8c/ba439ddaf65eec1624478c8e216b8768fdda2d0e047c84af187361341783/dependamerge-0.17.3-py3-none-any.whl", hash = "sha256:73c3d273c5e395900a020f35aec95a0de9edcf2fe67b80a11463f3b27745f015", size = 716383, upload-time = "2026-11-06T13:11:29.725Z" },
+    { url = "https://files.pythonhosted.org/packages/f8/64/e5784d39678946c7cb039baf092c85b2be06e83728bafb8ec6a00b38acb9/dependamerge-0.19.0-py3-none-any.whl", hash = "sha256:81e358bfb544cafa45b07ec79df6fe0cc43772a390f38664d39e6cb004663b80", size = 792500, upload-time = "2026-11-27T01:52:55.347Z" },
 ]
 
 [[package]]
