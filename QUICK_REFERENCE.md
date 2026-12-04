@@ -288,40 +288,48 @@ v1.0.0          → development_tag: false
 
 ### From tag-validate-semantic-action
 
+<!-- markdownlint-disable MD013 -->
+
 ```yaml
 # Old
 - uses: lfreleng-actions/tag-validate-semantic-action@v1
   with:
     string: ${{ github.ref_name }}
-    require_signed: gpg
+    exit_on_fail: 'true'
 
 # New
-- uses: lfreleng-actions/tag-validate-action@v1
+- uses: lfreleng-actions/tag-validate-action@0000000000000000000000000000000000000000  # REPLACE: vX.Y.Z
   with:
+    tag_string: ${{ github.ref_name }}
     require_type: semver
-    require_signed: gpg
 ```
 
+<!-- markdownlint-enable MD013 -->
+
 ### From tag-validate-calver-action
+
+<!-- markdownlint-disable MD013 -->
 
 ```yaml
 # Old
 - uses: lfreleng-actions/tag-validate-calver-action@v1
   with:
     string: ${{ github.ref_name }}
-    require_signed: ssh
+    exit_on_fail: 'true'
 
 # New
-- uses: lfreleng-actions/tag-validate-action@v1
+- uses: lfreleng-actions/tag-validate-action@0000000000000000000000000000000000000000  # REPLACE: vX.Y.Z
   with:
+    tag_string: ${{ github.ref_name }}
     require_type: calver
-    require_signed: ssh
 ```
 
-**Output changes:**
+<!-- markdownlint-enable MD013 -->
 
-- `dev_version` → `development_tag`
-- New: `tag_type`, `version_prefix`, `tag_name`
+**Output changes:** `dev_version` → `development_tag`
+
+See [Migration from Previous Actions](README.md#migration-from-previous-actions)
+for the full input and output mappings and the differences in behaviour.
 
 ## Complete Example
 

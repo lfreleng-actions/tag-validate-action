@@ -1183,48 +1183,127 @@ Pin the key's primary fingerprint so that no other key can pass.
 
 ## Migration from Previous Actions
 
+This action replaces
+[tag-validate-semantic-action](https://github.com/lfreleng-actions/tag-validate-semantic-action)
+and
+[tag-validate-calver-action](https://github.com/lfreleng-actions/tag-validate-calver-action).
+Both legacy actions take the same two inputs, `string` (required) and
+`exit_on_fail` (default `'false'`), and set the same two outputs, `valid`
+and `dev_version`, so one guide covers both.
+
 ### From `tag-validate-semantic-action`
 
+<!-- markdownlint-disable MD013 -->
+
 ```yaml
-# Old action
+# Legacy action
 - uses: lfreleng-actions/tag-validate-semantic-action@v1
   with:
     string: ${{ github.ref_name }}
-    require_signed: gpg
+    exit_on_fail: 'true'
 
-# New unified action
-- uses: lfreleng-actions/tag-validate-action@v1
+# Replacement
+- uses: lfreleng-actions/tag-validate-action@0000000000000000000000000000000000000000  # REPLACE: vX.Y.Z
   with:
+    tag_string: ${{ github.ref_name }}
     require_type: semver
-    require_signed: gpg
 ```
+
+<!-- markdownlint-enable MD013 -->
 
 ### From `tag-validate-calver-action`
 
+<!-- markdownlint-disable MD013 -->
+
 ```yaml
-# Old action
+# Legacy action
 - uses: lfreleng-actions/tag-validate-calver-action@v1
   with:
     string: ${{ github.ref_name }}
-    exit_on_fail: true
+    exit_on_fail: 'true'
 
-# New unified action
-- uses: lfreleng-actions/tag-validate-action@v1
+# Replacement
+- uses: lfreleng-actions/tag-validate-action@0000000000000000000000000000000000000000  # REPLACE: vX.Y.Z
   with:
+    tag_string: ${{ github.ref_name }}
     require_type: calver
 ```
 
-**Output changes:**
+<!-- markdownlint-enable MD013 -->
 
-- `dev_version` → `development_tag`
-- Added: `tag_type`, `version_prefix`, `tag_name`
+Pass to `tag_string` whatever string the legacy step checked;
+`${{ github.ref_name }}` is the common case.
+
+### Input Mapping
+
+<!-- markdownlint-disable MD013 -->
+
+| Legacy input                      | `tag-validate-action`                                                     |
+| --------------------------------- | ------------------------------------------------------------------------- |
+| `string`                          | `tag_string`                                                              |
+| `exit_on_fail: 'true'`            | `require_type: semver` or `calver`: a tag of another type fails the step  |
+| `exit_on_fail: 'false'` (default) | None: see [Differences](#differences)                                     |
+
+<!-- markdownlint-enable MD013 -->
+
+### Output Mapping
+
+<!-- markdownlint-disable MD013 -->
+
+| Legacy output | `tag-validate-action`                                                                                      |
+| ------------- | ---------------------------------------------------------------------------------------------------------- |
+| `valid`       | `tag_type`, without `require_type` (see [Differences](#differences)); with it, another type fails the step |
+| `dev_version` | `development_tag`                                                                                          |
+
+<!-- markdownlint-enable MD013 -->
+
+**Output changes:** this action also sets `tag_type`, `version_prefix`,
+`tag_name` and the other outputs listed under [Outputs](#outputs).
+
+### Differences
+
+1. **A failed check fails the step.** The legacy actions, by default,
+   report `valid: false` and carry on. To keep that behaviour, omit
+   `require_type` and read `tag_type`. The legacy SemVer `valid`
+   corresponds to a `tag_type` of `semver` or `both`, the CalVer one to
+   `calver` or `both`. Without `require_type`, `valid` is `true` for any
+   format. Setting `continue-on-error: true` on a step with
+   `require_type` does not do the same: with `tag_string` and the default
+   `upload_json`, a tag of another type can stop the step before it sets
+   any output, which leaves `valid` empty rather than `false`.
+2. **`tag_string` checks the format alone.** The
+   [signature](#require_signed), [trusted key](#trusted_gpg_keys),
+   [owner](#require_owner), [branch](#require_branch),
+   [recency](#require_recent) and [increment](#enforce_increment) checks
+   need a repository: set [`tag_location`](#tag_location), or run on a tag
+   push event without `tag_string`.
+3. **It does more by default.** It uploads a JSON artifact (`upload_json`,
+   default `true`). When it checks a repository tag, it also writes a job
+   summary (`github_step_summary`, default `true`); with `tag_string` it
+   writes none. Set `github_step_summary: false` to turn the summary off.
+   With `tag_string`, the JSON report also supplies `tag_type`,
+   `development_tag`, `version_prefix` and `tag_name`: with
+   `upload_json: false` they keep their defaults (`unknown`, `false`,
+   `false` and empty), so keep `upload_json` enabled when the workflow
+   reads them, as the `tag_type` route in the first item does.
+4. **Its setup is heavier.** It sets up Python and uv and installs its
+   own source with the dependencies its `uv.lock` pins, where the legacy
+   actions ran one bash step.
+5. **Classification is not identical.** Known gaps: an uppercase `V`
+   prefix
+   ([#486](https://github.com/lfreleng-actions/tag-validate-action/issues/486)),
+   and the short-year, two-segment and `_`-modifier CalVer forms that the
+   CalVer action accepts
+   ([#487](https://github.com/lfreleng-actions/tag-validate-action/issues/487)).
+   `development_tag` uses this action's own markers, which also count
+   `test`.
 
 ## Related Projects
 
 - [tag-validate-semantic-action](https://github.com/lfreleng-actions/tag-validate-semantic-action)
-  \- SemVer validation
+  \- SemVer validation (deprecated: replaced by this action)
 - [tag-validate-calver-action](https://github.com/lfreleng-actions/tag-validate-calver-action)
-  \- CalVer validation
+  \- CalVer validation (deprecated: replaced by this action)
 
 ## License
 
