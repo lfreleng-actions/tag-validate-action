@@ -353,6 +353,17 @@ class TestValidationWorkflow:
 
         assert workflow._check_version_requirements(stable_version) is True
 
+    @pytest.mark.xfail(strict=True, reason="canary not yet a development suffix")
+    def test_check_version_requirements_reject_development_canary(self):
+        """Test reject_development rejects a canary pre-release tag."""
+        config = ValidationConfig(reject_development=True)
+        workflow = ValidationWorkflow(config)
+
+        version_info = workflow._validate_version("v1.2.3-canary.1")
+
+        assert version_info.is_valid
+        assert workflow._check_version_requirements(version_info) is False
+
     def test_check_signature_requirements_signed_required(self):
         """Test signature requirements when signing is required."""
         config = ValidationConfig(require_signed=True)
