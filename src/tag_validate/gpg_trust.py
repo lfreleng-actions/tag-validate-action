@@ -23,6 +23,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import NamedTuple
 
+from dependamerge.git_ops import run_git
+
 from .models import SignatureInfo
 
 logger = logging.getLogger(__name__)
@@ -99,18 +101,74 @@ def gpg_executable() -> str:
     return gpg
 
 
+def git_run_directory(repo: Path) -> Path:
+    """Return the absolute directory git runs programs in for ``repo``.
+
+    Inside a work tree git moves to its top level before running
+    ``gpg.program``, so a path given as a subdirectory is not where a
+    relative program or keyring resolves. A bare repository, or a path
+    inside a git directory, has no work tree and git stays where it
+    was started.
+    """
+    result = run_git(["git", "rev-parse", "--show-toplevel"], cwd=repo, check=False)
+    top = result.stdout.strip() if result.returncode == 0 else ""
+    return Path(top) if top else Path(os.path.abspath(repo))
+
+
+def configured_gpg_program(run_dir: Path) -> str | None:
+    """Return the absolute OpenPGP program configured for a repository.
+
+    git reads ``gpg.program`` and ``gpg.openpgp.program`` as one
+    setting, the last one set winning. A bare name is found on the
+    absolute PATH entries only, as for ``gpg_executable``; a relative
+    path is taken from ``run_dir``, the directory ``git_run_directory``
+    returns, where git runs it. The caller passes the result to git as
+    well, so verification and the key listing run the same executable.
+    None means neither is set.
+
+    Raises:
+        GpgTrustError: If a bare name is not found on an absolute PATH
+            entry
+    """
+    result = run_git(
+        ["git", "config", "--path", "--get-regexp", r"^gpg\.(openpgp\.)?program$"],
+        cwd=run_dir,
+        check=False,
+    )
+    lines = result.stdout.splitlines() if result.returncode == 0 else []
+    program = lines[-1].partition(" ")[2] if lines else ""
+    if not program:
+        return None
+    if os.sep in program:
+        return os.path.abspath(run_dir / program)
+    found = _find_program(program)
+    if found is None:
+        raise GpgTrustError(
+            f"gpg.program '{program}' was not found on an absolute PATH entry"
+        )
+    return found
+
+
 def _run_gpg(
-    args: list[str], gnupg_home: Path | None
+    args: list[str],
+    gnupg_home: Path | None,
+    program: str | None = None,
+    cwd: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run gpg in batch mode against the given home (default when None)."""
+    """Run gpg in batch mode against the given home (default when None).
+
+    ``program`` names the executable to run instead of the ``gpg`` this
+    module finds on PATH, and ``cwd`` the directory to run it in.
+    """
     env = dict(os.environ)
     if gnupg_home is not None:
         env["GNUPGHOME"] = str(gnupg_home)
     return subprocess.run(
-        [gpg_executable(), "--batch", "--no-tty", *args],
+        [program or gpg_executable(), "--batch", "--no-tty", *args],
         capture_output=True,
         text=True,
         env=env,
+        cwd=cwd,
         check=False,
         timeout=_GPG_TIMEOUT_SECONDS,
     )
@@ -236,6 +294,31 @@ def signing_key_status(
         expiry=min(expiries) if expiries else None,
         revoked=any(validity == "r" for validity, _ in wanted),
     )
+
+
+def signing_key_listing(
+    gnupg_home: Path | None,
+    fingerprint: str,
+    program: str | None = None,
+    cwd: Path | None = None,
+) -> str:
+    """Return GnuPG's colon listing of a key, or "" when gpg cannot run.
+
+    The caller passes the home, executable and working directory the
+    verification used, so the listing describes the key that verified
+    the signature, even for a wrapper that names a relative keyring.
+    """
+    try:
+        listing = _run_gpg(
+            ["--with-colons", "--fixed-list-mode", "--list-keys", fingerprint],
+            gnupg_home,
+            program,
+            cwd,
+        )
+    except (GpgTrustError, OSError, subprocess.SubprocessError) as e:
+        logger.debug(f"Could not list GPG key {fingerprint}: {e}")
+        return ""
+    return listing.stdout
 
 
 def format_epoch(epoch: int) -> str:

@@ -18,6 +18,12 @@ from tag_validate.signature_ssh import (
     ssh_signing_facts,
 )
 from tag_validate.signing_facts import ssh_key_type, weaker_hash
+from tag_validate.signing_facts_gpg import (
+    gpg_hash,
+    gpg_key_shape,
+    gpg_key_type,
+    gpg_signing_facts,
+)
 
 SSH_KEYS = Path(__file__).parent / "example-keys" / "ssh"
 
@@ -571,3 +577,143 @@ class TestWeakerHash:
     )
     def test_weaker(self, first, second, expected):
         assert weaker_hash(first, second) == expected
+
+
+PRIMARY = "A" * 40
+SUBKEY = "B" * 40
+
+# A colon listing of an RSA-4096 primary key with a P-384 signing subkey
+GPG_LISTING = (
+    f"pub:u:4096:1:{PRIMARY[-16:]}:1700000000:::u:::scESC::::::23::0:\n"
+    f"fpr:::::::::{PRIMARY}:\n"
+    "uid:u::::1700000000::HASH::Test <test@example.org>::::::::::0:\n"
+    f"sub:u:384:19:{SUBKEY[-16:]}:1700000000::::::s:::::nistp384::\n"
+    f"fpr:::::::::{SUBKEY}:\n"
+)
+
+
+def _validsig(pk: str, hash_number: str, fpr: str = PRIMARY) -> str:
+    return (
+        "[GNUPG:] GOODSIG 0123456789ABCDEF Test <test@example.org>\n"
+        f"[GNUPG:] VALIDSIG {fpr} 2024-01-01 1704132000 0 4 0 {pk} "
+        f"{hash_number} 00 {PRIMARY}\n"
+    )
+
+
+class TestGpgNames:
+    """OpenPGP algorithm and hash numbers map to the policy's names."""
+
+    @pytest.mark.parametrize(
+        "number,expected",
+        [("2", "sha1"), ("8", "sha256"), ("9", "sha384"), ("10", "sha512")]
+        + [("11", "sha224"), ("99", None)],
+    )
+    def test_hash(self, number, expected):
+        assert gpg_hash(number) == expected
+
+    @pytest.mark.parametrize(
+        "algorithm,curve,expected",
+        [
+            ("1", None, "rsa"),
+            ("17", None, "dsa"),
+            ("19", "nistp256", "ecdsa-p256"),
+            ("19", "nistp384", "ecdsa-p384"),
+            ("19", "nistp521", "ecdsa-p521"),
+            ("19", "brainpoolP384r1", "brainpoolp384r1"),
+            ("19", None, "ecdsa"),
+            ("22", "ed25519", "ed25519"),
+            ("22", "ed448", "ed448"),
+            ("22", None, "eddsa"),
+            ("99", None, None),
+        ],
+    )
+    def test_key_type(self, algorithm, curve, expected):
+        assert gpg_key_type(algorithm, curve) == expected
+
+
+class TestGpgKeyShape:
+    """Length and curve come from the record the fingerprint names."""
+
+    def test_primary_key(self):
+        assert gpg_key_shape(GPG_LISTING, PRIMARY) == (4096, None)
+
+    def test_subkey_matched_to_its_sub_record(self):
+        assert gpg_key_shape(GPG_LISTING, SUBKEY.lower()) == (384, "nistp384")
+
+    def test_unknown_key(self):
+        assert gpg_key_shape(GPG_LISTING, "C" * 40) == (None, None)
+
+
+class TestGpgSigningFacts:
+    """The detector reports facts from VALIDSIG, the listing, or ERRSIG."""
+
+    @pytest.fixture
+    def listing(self):
+        with patch(
+            "tag_validate.signing_facts_gpg.signing_key_listing",
+            return_value=GPG_LISTING,
+        ) as listing:
+            yield listing
+
+    def test_rsa_primary(self, listing):
+        facts = gpg_signing_facts(_validsig("1", "10"), None)
+
+        assert facts == ("rsa", 4096, "sha512")
+        listing.assert_called_once_with(None, PRIMARY, None, None)
+
+    def test_ecdsa_subkey(self, listing, tmp_path):
+        facts = gpg_signing_facts(_validsig("19", "9", SUBKEY), tmp_path)
+
+        assert facts == ("ecdsa-p384", None, "sha384")
+        listing.assert_called_once_with(tmp_path, SUBKEY, None, None)
+
+    def test_dsa_needs_no_listing(self, listing):
+        facts = gpg_signing_facts(_validsig("17", "2"), None)
+
+        assert facts == ("dsa", None, "sha1")
+        listing.assert_not_called()
+
+    def test_size_unknown_when_key_not_listed(self):
+        with patch(
+            "tag_validate.signing_facts_gpg.signing_key_listing", return_value=""
+        ):
+            facts = gpg_signing_facts(_validsig("1", "8"), None)
+
+        assert facts == ("rsa", None, "sha256")
+
+    @pytest.mark.parametrize(
+        "pk,expected", [("1", "rsa"), ("19", "ecdsa"), ("22", "eddsa")]
+    )
+    def test_errsig_gives_algorithm_and_hash_only(self, listing, pk, expected):
+        output = f"[GNUPG:] ERRSIG 0123456789ABCDEF {pk} 10 00 1704132000 9\n"
+
+        facts = gpg_signing_facts(output, None)
+
+        assert facts == (expected, None, "sha512")
+        listing.assert_not_called()
+
+    def test_errsig_wins_over_another_signatures_validsig(self, listing):
+        # Detection calls this tag unverifiable, so the verified key's
+        # RSA-4096 and SHA-512 facts must not stand in for the missing key.
+        output = "[GNUPG:] ERRSIG 0123456789ABCDEF 1 8 00 1704132000 9\n" + _validsig(
+            "1", "10"
+        )
+
+        facts = gpg_signing_facts(output, None)
+
+        assert facts == ("rsa", None, "sha256")
+        listing.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_detector_reports_facts(self, listing, tmp_path):
+        verify = Mock(spec=CompletedProcess)
+        verify.stderr = _validsig("1", "10")
+        verify.stdout = ""
+
+        with patch("tag_validate.signature.run_git", return_value=verify):
+            info = await SignatureDetector(tmp_path).detect_signature("v1.0.0")
+
+        assert info.type == "gpg"
+        assert info.signing_key_type == "rsa"
+        assert info.signing_key_bits == 4096
+        assert info.signing_hash == "sha512"
