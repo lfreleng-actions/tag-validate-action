@@ -33,13 +33,17 @@ a pull request, not the full set:
 
 ## Repository specifics
 
-By default, external callers run `uvx --quiet --from tag-validate
-tag-validate`, an unpinned release from PyPI, not the code at the
-commit they pin. The action runs the local `src/` code instead when
-the caller sets `use_local_action: true`, or when the caller is this
-repository, so CI here never takes the PyPI route. New releases must
-keep every CLI flag and JSON output key that a released `action.yaml`
-(v0.2.1 onwards) uses. Mirror every runtime dependency change in
-`pyproject.toml`, both additions and version constraints, in the
-`pip install` list in `action.yaml`: local-code runs, CI included,
-install from that list.
+The action installs and runs its own source: the tree the runner
+fetched for the ref the caller pins, with the dependencies and build
+backend that `uv.lock` pins. Every caller takes that route, this
+repository's CI included, and `use_local_action` is deprecated and
+ignored. That holds from v1.2.0. Action releases before it run an
+unpinned `tag-validate` release from PyPI for external callers, so new
+releases must keep every CLI flag and JSON output key that a released
+`action.yaml` (v0.2.1 onwards) uses. A runtime dependency change
+belongs in `pyproject.toml` and `uv.lock` alone: `action.yaml` holds no
+dependency list. Keep the `build` dependency group in step with
+`[build-system] requires`; `tests/test_build_lock.py` checks. The
+install step builds nothing in an isolated environment, so a new
+dependency that PyPI ships as an sdist alone fails the install until
+that step treats it as it treats `pygerrit2`.
