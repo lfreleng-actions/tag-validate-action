@@ -72,12 +72,36 @@ def compare_semver(a: VersionInfo, b: VersionInfo) -> int:
     return _semver_identifier_cmp(a.prerelease, b.prerelease)
 
 
+def _calver_segments(version: VersionInfo) -> tuple[int, int, int, int]:
+    """Return a CalVer version's numeric segments in written order.
+
+    ``validate_calver`` stores a third segment of 1-31 as ``day`` and any
+    other third segment as ``micro`` (with ``day`` unset); a fourth
+    segment is always ``micro``. Mapping these back to their positions
+    keeps ``2025.1.31`` below ``2025.1.32``. Missing segments are 0.
+
+    Args:
+        version: Parsed CalVer version
+
+    Returns:
+        (year, month, third segment, fourth segment)
+    """
+    if version.day is not None:
+        third, fourth = version.day, version.micro or 0
+    else:
+        third, fourth = version.micro or 0, 0
+    return (version.year or 0, version.month or 0, third, fourth)
+
+
 def compare_calver(a: VersionInfo, b: VersionInfo) -> int:
     """Compare two parsed CalVer versions.
 
-    Compares (year, month, day, micro) numerically, then applies
-    pre-release style precedence to any modifier (a version without a
-    modifier is greater than the same version with one).
+    Compares the numeric segments by position as written in the tag
+    (year, month, third segment, fourth segment), whether the third
+    segment was parsed as a day or a micro version, with a missing
+    segment comparing as 0. Then applies pre-release style precedence
+    to any modifier (a version without a modifier is greater than the
+    same version with one).
 
     Args:
         a: First parsed version
@@ -86,8 +110,8 @@ def compare_calver(a: VersionInfo, b: VersionInfo) -> int:
     Returns:
         -1 if a < b, 0 if equal, 1 if a > b
     """
-    tuple_a = (a.year or 0, a.month or 0, a.day or 0, a.micro or 0)
-    tuple_b = (b.year or 0, b.month or 0, b.day or 0, b.micro or 0)
+    tuple_a = _calver_segments(a)
+    tuple_b = _calver_segments(b)
     if tuple_a != tuple_b:
         return -1 if tuple_a < tuple_b else 1
     return _semver_identifier_cmp(a.modifier, b.modifier)
