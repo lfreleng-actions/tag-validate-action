@@ -199,7 +199,7 @@ class TestAccountLookup:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 account = await client.lookup_account_by_email("john@example.com")
@@ -224,7 +224,7 @@ class TestAccountLookup:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 account = await client.lookup_account_by_email("notfound@example.com")
@@ -247,7 +247,7 @@ class TestAccountLookup:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 account = await client.lookup_account_by_username("jdoe")
@@ -272,7 +272,7 @@ class TestAccountLookup:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 with pytest.raises(
@@ -296,7 +296,7 @@ class TestSSHKeyOperations:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 keys = await client.get_account_ssh_keys(12345)
@@ -321,7 +321,7 @@ class TestSSHKeyOperations:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 keys = await client.get_account_ssh_keys(12345)
@@ -345,7 +345,7 @@ class TestSSHKeyOperations:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 with patch.object(
@@ -378,7 +378,7 @@ class TestSSHKeyOperations:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 with patch.object(
@@ -411,7 +411,7 @@ class TestGPGKeyOperations:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 keys = await client.get_account_gpg_keys(12345)
@@ -440,7 +440,7 @@ class TestGPGKeyOperations:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 result = await client.verify_gpg_key_registered(
@@ -469,7 +469,7 @@ class TestGPGKeyOperations:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 result = await client.verify_gpg_key_registered(
@@ -498,7 +498,7 @@ class TestGPGKeyOperations:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 result = await client.verify_gpg_key_registered(12345, "nonexistent")
@@ -574,7 +574,7 @@ class TestErrorHandling:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 with pytest.raises(GerritServerError, match="Failed to lookup account"):
@@ -601,7 +601,7 @@ class TestErrorHandling:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 with pytest.raises(
@@ -630,7 +630,7 @@ class TestErrorHandling:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 with pytest.raises(
@@ -650,7 +650,7 @@ class TestErrorHandling:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 success, error = await client.verify_connection()
@@ -676,7 +676,7 @@ class TestErrorHandling:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
             patch.dict(
                 "os.environ",
                 {"GERRIT_USERNAME": "", "GERRIT_PASSWORD": ""},
@@ -716,7 +716,7 @@ class TestErrorHandling:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 success, error = await client.verify_connection()
@@ -737,7 +737,7 @@ class TestErrorHandling:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 success, error = await client.verify_connection()
@@ -779,7 +779,7 @@ class TestIntegration:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 with patch.object(
@@ -817,7 +817,7 @@ class TestIntegration:
                 "_discover_api_base_url",
                 new=AsyncMock(return_value="https://gerrit.onap.org"),
             ),
-            patch("tag_validate.gerrit_keys.GerritRestAPI", return_value=mock_rest),
+            patch("tag_validate.gerrit_keys.GerritClient", return_value=mock_rest),
         ):
             async with GerritKeysClient(server="gerrit.onap.org") as client:
                 # Step 1: Lookup account

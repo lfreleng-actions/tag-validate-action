@@ -12,7 +12,8 @@ import logging
 from pathlib import Path
 from urllib.parse import urlparse
 
-from pygerrit2 import GerritRestAPI
+# aislop-ignore-next-line ai-slop/hallucinated-import -- python-gerrit-api, declared in pyproject.toml, installs the gerrit package
+from gerrit import GerritClient
 
 from .gerrit_keys_errors import GerritKeysError
 from .netrc import GerritCredentials, resolve_gerrit_credentials
@@ -94,7 +95,7 @@ class GerritKeysClientBase:
             netrc_file=netrc_file,
         )
 
-        self._rest: GerritRestAPI | None = None
+        self._rest: GerritClient | None = None
         self._base_url: str = ""
 
     def _apply_credentials(
@@ -154,7 +155,7 @@ class GerritKeysClientBase:
             f"password=***{password_status}***)"
         )
 
-    def _ensure_client(self) -> GerritRestAPI:
+    def _ensure_client(self) -> GerritClient:
         """Ensure client is initialized."""
         if not self._rest:
             raise RuntimeError(

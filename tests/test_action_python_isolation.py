@@ -337,20 +337,18 @@ def _uv_sync_calls(action_runner: ActionRunner) -> list[str]:
         "--no-editable --quiet"
     )
     return [
-        f"uv {common} --no-install-project --no-install-package pygerrit2 --no-build",
-        f"uv {common} --no-build-isolation-package pygerrit2 "
-        "--no-build-isolation-package tag-validate",
+        f"uv {common} --no-install-project --no-build",
+        f"uv {common} --no-build-isolation-package tag-validate",
     ]
 
 
 def test_install_step_syncs_the_action_from_its_lock(runner: ActionRunner) -> None:
     """The trusted uv installs the action's own source from uv.lock.
 
-    The first sync installs only locked wheels: the dependencies, the
-    build backend and pygerrit2's build requirements, building nothing.
-    The second builds pygerrit2, which PyPI ships as an sdist only, and
-    the project without isolation, against what the lock installed;
-    the installed CLI then runs under -I.
+    The first sync installs only locked wheels: the dependencies and
+    the build backend, building nothing. The second builds the project
+    alone without isolation, against what the lock installed; the
+    installed CLI then runs under -I.
     """
     result = runner.run(INSTALL_STEP, repository="example-org/caller")
 

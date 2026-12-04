@@ -6,7 +6,8 @@ Gerrit Keys Client for Tag Validation.
 
 This module provides a client for verifying cryptographic keys (GPG and SSH)
 against Gerrit Code Review servers. It handles Gerrit server discovery,
-account resolution, and key verification using the pygerrit2 library.
+account resolution, and key verification using the python-gerrit-api
+library.
 
 The client supports:
 - Automatic Gerrit server discovery from GitHub organization names
@@ -29,7 +30,10 @@ import functools
 import logging
 from typing import Any
 
-from pygerrit2 import Anonymous, GerritRestAPI, HTTPBasicAuth
+# aislop-ignore-next-line ai-slop/hallucinated-import -- python-gerrit-api, declared in pyproject.toml, installs the gerrit package
+from gerrit import GerritClient
+from requests import Response, Session
+from requests.adapters import Retry
 
 from .gerrit_keys_base import GerritKeysClientBase
 from .gerrit_keys_errors import (
@@ -54,6 +58,21 @@ from .netrc import GerritCredentials
 
 logger = logging.getLogger(__name__)
 
+# Retry connection failures and 500, 502 and 504 responses, as this
+# client always has.
+_RETRY = Retry(
+    total=5,
+    read=5,
+    connect=5,
+    backoff_factor=0.3,
+    status_forcelist=(500, 502, 504),
+)
+
+
+def _raise_for_status(response: Response, *args: Any, **kwargs: Any) -> None:
+    """Raise HTTPError, carrying the response, for any 4xx or 5xx status."""
+    response.raise_for_status()
+
 
 class GerritKeysClient(GerritKeyRegistryMixin):
     """
@@ -63,7 +82,7 @@ class GerritKeysClient(GerritKeyRegistryMixin):
     verification against Gerrit Code Review servers. It handles automatic
     server discovery and supports both SSH and GPG key verification.
 
-    Uses pygerrit2 library for reliable Gerrit REST API communication.
+    Uses the python-gerrit-api library for Gerrit REST API communication.
 
     Example:
         >>> async with GerritKeysClient(server="gerrit.onap.org") as client:
@@ -81,19 +100,47 @@ class GerritKeysClient(GerritKeyRegistryMixin):
         base_url = await self._discover_api_base_url()
         self._base_url = base_url
 
-        # Configure authentication
         if self.username and self.password:
-            auth = HTTPBasicAuth(self.username, self.password)
             self.logger.debug(f"Using HTTP Basic Auth for user: {self.username}")
         else:
-            auth = Anonymous()
             self.logger.debug("Using anonymous access (no authentication)")
 
-        # Create pygerrit2 REST API client
-        # Note: pygerrit2 automatically adds /a/ prefix when auth is used
-        self._rest = GerritRestAPI(url=base_url, auth=auth)
+        self._rest = self._new_rest_client(base_url, authenticated=True)
 
         return self
+
+    def _new_rest_client(self, base_url: str, *, authenticated: bool) -> GerritClient:
+        """
+        Create a REST client for a Gerrit API base URL.
+
+        With credentials, python-gerrit-api sends HTTP Basic auth and
+        adds Gerrit's /a suffix after the base URL; without them it adds
+        nothing. Credentials come from this client's own resolution, never
+        from the library's netrc lookup.
+
+        Args:
+            base_url: API base URL, including any deployment path
+            authenticated: Whether to send the resolved credentials
+
+        Returns:
+            Configured GerritClient
+        """
+        session = Session()
+        # Raise HTTPError before python-gerrit-api turns the status into
+        # its own exceptions, which carry no response: the callers map
+        # failures by the response's status code.
+        session.hooks["response"].append(_raise_for_status)
+        return GerritClient(
+            base_url,
+            username=self.username if authenticated else None,
+            password=self.password if authenticated else None,
+            use_netrc=False,
+            # Unannotated, the library's timeout=60 default reads as int to
+            # pyright; the value goes to Requests, which takes a float.
+            timeout=self.timeout,  # pyright: ignore[reportArgumentType]
+            max_retries=_RETRY,
+            session=session,
+        )
 
     async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         """Async context manager exit."""
@@ -106,10 +153,10 @@ class GerritKeysClient(GerritKeyRegistryMixin):
         Gerrit instances can be deployed with different path prefixes.
         This method tests common patterns to find the working API endpoint.
 
-        Important: pygerrit2 automatically adds /a to URLs when auth is
-        provided. For example:
+        Important: the REST client adds /a after the base URL when
+        credentials are in use. For example:
         - Input: https://gerrit.onap.org/r + auth
-        - Result: https://gerrit.onap.org/r/a/ (pygerrit2 adds /a)
+        - Result: https://gerrit.onap.org/r/a/ (the client adds /a)
         - Input: https://gerrit.onap.org/r + no auth
         - Result: https://gerrit.onap.org/r/ (no change)
 
@@ -141,9 +188,8 @@ class GerritKeysClient(GerritKeyRegistryMixin):
             self.logger.debug(f"Testing API endpoint: {base_url}")
 
             try:
-                # Create temporary client to test endpoint
-                test_auth = Anonymous()
-                test_rest = GerritRestAPI(url=base_url, auth=test_auth)
+                # Create temporary anonymous client to test endpoint
+                test_rest = self._new_rest_client(base_url, authenticated=False)
 
                 # Try to list projects (minimal query)
                 # Use functools.partial to avoid late-binding closure issue (B023)

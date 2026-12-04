@@ -277,7 +277,6 @@ class TestAuthorization:
 class TestTimeout:
     """The client's timeout bounds every request it sends."""
 
-    @pytest.mark.xfail(strict=True, reason="pygerrit2 ignores the client timeout")
     async def test_requests_carry_the_client_timeout(self, gerrit: FakeGerrit) -> None:
         gerrit.api("/accounts/7/sshkeys", body=_guarded([]))
 
