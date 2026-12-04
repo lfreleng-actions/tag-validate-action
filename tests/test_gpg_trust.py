@@ -13,6 +13,7 @@ import os
 import shutil
 import subprocess
 from collections.abc import Iterator
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -37,6 +38,7 @@ runner = CliRunner()
 PAST = "20200101T000000"
 SIGNED = "20200601T000000"
 LATER = "20210101T000000"
+FAKED_TIME_FORMAT = "%Y%m%dT%H%M%S"
 EXIT_INVALID_INPUT = 3
 
 
@@ -85,15 +87,20 @@ class Signer:
     def __init__(self, home: Path, repo: Path) -> None:
         self.home = home
         self.repo = repo
+        self.expiry_changes = 0
 
     def new_key(
         self, email: str, expire: str = "0", at: str = PAST, name: str = "Test"
     ) -> str:
-        """Create a signing key and return its primary fingerprint."""
+        """Create a signing key and return its primary fingerprint.
+
+        The clock is frozen, so the key and its self-signature date from
+        exactly ``at``.
+        """
         _gpg(
             self.home,
             "--faked-system-time",
-            at,
+            f"{at}!",
             "--quick-gen-key",
             f"{name} <{email}>",
             "ed25519",
@@ -112,7 +119,7 @@ class Signer:
         _gpg(
             self.home,
             "--faked-system-time",
-            PAST,
+            f"{PAST}!",
             "--quick-add-key",
             primary,
             "ed25519",
@@ -169,11 +176,20 @@ class Signer:
     def set_expiry(
         self, primary: str, expire: str, at: str, subkey: str | None = None
     ) -> None:
-        """Change when a key, or one of its subkeys, expires."""
+        """Change when a key, or one of its subkeys, expires.
+
+        GnuPG honours only the newest self-signature, so each change is
+        made on a clock frozen one second after the last, counted from
+        ``at``. That keeps it newer than a key created at ``at``.
+        """
+        self.expiry_changes += 1
+        when = datetime.strptime(at, FAKED_TIME_FORMAT) + timedelta(
+            seconds=self.expiry_changes
+        )
         _gpg(
             self.home,
             "--faked-system-time",
-            at,
+            f"{when.strftime(FAKED_TIME_FORMAT)}!",
             "--quick-set-expire",
             primary,
             expire,
