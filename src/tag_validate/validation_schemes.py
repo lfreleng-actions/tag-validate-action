@@ -41,6 +41,7 @@ class VersionSchemeMixin:
         "preview",
         "test",
         "nightly",
+        "canary",
     ]
 
     # SemVer pattern: [vV]?MAJOR.MINOR.PATCH[-PRERELEASE][+BUILD]
@@ -305,7 +306,7 @@ class VersionSchemeMixin:
         """Check if a version string indicates a development release.
 
         Development versions are identified by common suffixes like:
-        alpha, beta, rc, dev, snapshot, pre, preview, test, nightly
+        alpha, beta, rc, dev, snapshot, pre, preview, test, nightly, canary
 
         Args:
             tag: Version string to check

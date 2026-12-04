@@ -3,8 +3,6 @@
 
 """Tests for the validation module."""
 
-import pytest
-
 from tag_validate.validation import TagValidator
 
 
@@ -320,7 +318,6 @@ class TestTagValidator:
         assert validator.is_development_tag("v1.2.3-Beta")
         assert validator.is_development_tag("v1.2.3-RC")
 
-    @pytest.mark.xfail(strict=True, reason="canary not yet a development suffix")
     def test_is_development_tag_canary(self):
         """Test development tag detection with a canary pre-release."""
         validator = TagValidator()
