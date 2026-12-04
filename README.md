@@ -18,6 +18,7 @@ This action unifies and extends the functionality of
 - ✅ **Calendar Versioning (CalVer)** validation
 - ✅ **SSH signature** detection and verification
 - ✅ **GPG signature** detection and verification
+- ✅ **Signing-key policy**: key type, RSA size and hash, CNSA by default
 - ✅ **Remote tag** validation via GitHub API
 - ✅ **Local tag** validation in current repository
 - ✅ **String** validation (no signature check)
@@ -101,27 +102,30 @@ jobs:
 
 <!-- markdownlint-disable MD013 -->
 
-| Name                | Required | Default | Description                                                                                                            |
-| ------------------- | -------- | ------- | ---------------------------------------------------------------------------------------------------------------------- |
-| tag_location        | False    | ''      | Path to tag: remote (ORG/REPO/TAG) or local (PATH/TO/REPO/TAG)                                                         |
-| tag_string          | False    | ''      | Tag string to check (version format, signature check skipped)                                                          |
-| require_type        | False    | ''      | Required tag type: `semver`, `calver`, `both`, `none` (comma-separated)                                                |
-| require_signed      | False    | ''      | Signature type: `gpg`, `ssh`, `gpg-unverifiable`, `unsigned`                                                           |
-| trusted_gpg_keys    | False    | ''      | ASCII-armoured public GPG key(s); GPG verification uses these keys and no others                                       |
-| require_fingerprint | False    | ''      | Primary key fingerprint(s) a verified GPG signature must come from (comma or space separated)                          |
-| permit_expired_key  | False    | false   | Accept a good GPG signature made before its key expired                                                                |
-| require_github      | False    | false   | Requires that signing key is registered to a GitHub account                                                            |
-| require_gerrit      | False    | false   | Requires that signing key is registered to a Gerrit account (true for auto-discovery, or server hostname)              |
-| require_owner       | False    | ''      | GitHub/Gerrit username(s)/email(s) that must own signing key                                                           |
-| reject_development  | False    | false   | Reject development/pre-release tags (alpha, beta, rc, dev, etc.)                                                       |
-| enforce_increment   | False    | false   | Require tag to be strictly greater than the highest existing tag in the repository                                     |
-| require_branch      | False    | ''      | Require tag commit reachable from a branch (name, or `true` to auto-detect the default branch)                         |
-| require_recent      | False    | false   | Require tag created within a time window (`true` for 3 minutes, or a custom window in minutes); needs an annotated tag |
-| require_latest      | False    | false   | Require tag to point to the current tip commit of the target branch                                                    |
-| permit_missing      | False    | false   | Allow missing tags without error                                                                                       |
-| token               | False    | ''      | GitHub token for authenticated API calls and private repo access                                                       |
-| github_server_url   | False    | ''      | GitHub server URL (for GitHub Enterprise Server)                                                                       |
-| debug               | False    | false   | Enable debug output including git error messages                                                                       |
+| Name                | Required | Default                              | Description                                                                                                            |
+| ------------------- | -------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| tag_location        | False    | ''                                   | Path to tag: remote (ORG/REPO/TAG) or local (PATH/TO/REPO/TAG)                                                         |
+| tag_string          | False    | ''                                   | Tag string to check (version format, signature check skipped)                                                          |
+| require_type        | False    | ''                                   | Required tag type: `semver`, `calver`, `both`, `none` (comma-separated)                                                |
+| require_signed      | False    | ''                                   | Signature type: `gpg`, `ssh`, `gpg-unverifiable`, `unsigned`                                                           |
+| trusted_gpg_keys    | False    | ''                                   | ASCII-armoured public GPG key(s); GPG verification uses these keys and no others                                       |
+| require_fingerprint | False    | ''                                   | Primary key fingerprint(s) a verified GPG signature must come from (comma or space separated)                          |
+| permit_expired_key  | False    | false                                | Accept a good GPG signature made before its key expired                                                                |
+| require_key_type    | False    | `rsa,ecdsa-p384,ecdsa-p521,mldsa-87` | Signing-key types accepted when a signature is required; `any` disables                                                |
+| require_rsa_bits    | False    | 3072                                 | Smallest RSA modulus accepted, in bits; `0` disables                                                                   |
+| require_hash        | False    | `sha384,sha512`                      | Signature hashes accepted when a signature is required; `any` disables                                                 |
+| require_github      | False    | false                                | Requires that signing key is registered to a GitHub account                                                            |
+| require_gerrit      | False    | false                                | Requires that signing key is registered to a Gerrit account (true for auto-discovery, or server hostname)              |
+| require_owner       | False    | ''                                   | GitHub/Gerrit username(s)/email(s) that must own signing key                                                           |
+| reject_development  | False    | false                                | Reject development/pre-release tags (alpha, beta, rc, dev, etc.)                                                       |
+| enforce_increment   | False    | false                                | Require tag to be strictly greater than the highest existing tag in the repository                                     |
+| require_branch      | False    | ''                                   | Require tag commit reachable from a branch (name, or `true` to auto-detect the default branch)                         |
+| require_recent      | False    | false                                | Require tag created within a time window (`true` for 3 minutes, or a custom window in minutes); needs an annotated tag |
+| require_latest      | False    | false                                | Require tag to point to the current tip commit of the target branch                                                    |
+| permit_missing      | False    | false                                | Allow missing tags without error                                                                                       |
+| token               | False    | ''                                   | GitHub token for authenticated API calls and private repo access                                                       |
+| github_server_url   | False    | ''                                   | GitHub server URL (for GitHub Enterprise Server)                                                                       |
+| debug               | False    | false                                | Enable debug output including git error messages                                                                       |
 
 <!-- markdownlint-enable MD013 -->
 
@@ -261,6 +265,69 @@ unset. With none of them set, `require_signed` alone decides, as before.
 
 **Note:** The signature time is the signer's own claim. This option trusts
 whoever holds the key not to backdate a signature past the key's expiry.
+
+#### `require_key_type`, `require_rsa_bits` and `require_hash`
+
+The signing-key policy. When `require_signed` demands a signature (it names
+`gpg`, `ssh` or `gpg-unverifiable`, or is `true`) and the tag carries one,
+the signature must also pass these checks, after the signature type checks
+accept it:
+
+- `require_key_type`: signing-key types accepted, comma-separated. Default
+  `rsa,ecdsa-p384,ecdsa-p521,mldsa-87`. Names: `rsa`, `dsa`, `ecdsa-p256`,
+  `ecdsa-p384`, `ecdsa-p521`, `ed25519`, `ed448`, `mldsa-44`, `mldsa-65`,
+  `mldsa-87`.
+- `require_rsa_bits`: smallest RSA modulus accepted, in bits. Default `3072`.
+- `require_hash`: signature hashes accepted, comma-separated. Default
+  `sha384,sha512`. Names: `sha1`, `sha224`, `sha256`, `sha384`, `sha512`.
+  For an SSH signature the hash judged is the weaker of the SSHSIG hash and
+  the one the key signs with. The SSHSIG hash is `sha256` or `sha512`, which
+  are all the format allows; any other, `sha384` included, is unknown.
+  The key's hash is the RSA signature algorithm's (`sha1` for
+  `ssh-rsa`, unknown for an unrecognised algorithm), `sha1` for DSA, and
+  the curve's for ECDSA (`sha256` for P-256, `sha384` for P-384, `sha512`
+  for P-521). Except for RSA, the signature must name the key's own
+  algorithm, such as `ecdsa-sha2-nistp384` for a P-384 key, or the hash
+  is unknown. For a key whose type name does not reveal the key, such as
+  a certificate, the signature's own algorithm name decides, and the hash
+  is unknown when that name is not recognised.
+  A security key, `sk-ecdsa-sha2-nistp256@openssh.com` or
+  `sk-ssh-ed25519@openssh.com`, counts as `ecdsa-p256` or `ed25519` and
+  reports at most `sha256`, the digest it signs.
+
+`any`, or `0` for `require_rsa_bits`, switches a check off. Values are
+case-insensitive and whitespace around commas is ignored. An unknown name,
+or a size that is not a whole number, fails the run before the action
+reads the tag. A blank value takes the default.
+
+A signature fails when a fact a check in force needs cannot be determined.
+For a `gpg-unverifiable` signature the key was never available, so its size
+and curve are unknown: an RSA key fails while `require_rsa_bits` is above
+zero, and an ECDSA or EdDSA key fails while `require_key_type` is not `any`.
+A key of another kind is reported under a lower-case name taken from the
+signature (for example a curve name), which never matches a default. An SSH
+key of such a kind, a certificate for example, may wrap an RSA key, so it
+fails while `require_rsa_bits` is above zero, even with
+`require_key_type: any`. SSH algorithm and hash names must match as
+written, case and whitespace included. A name that would match one after
+lower-casing or trimming, such as `ECDSA-SHA2-NISTP384` or `SHA512`, is
+unknown, as is an SSH name spelt like a policy name, such as `ecdsa-p384`,
+and so is the hash either would imply. Any other `sk-` name is reported
+whole, never as its base type. With
+`require_signed` empty or `unsigned` the policy does not apply, but the
+`signing_key_type`, `signing_key_bits` and `signing_hash` outputs still
+report the facts.
+
+⚠️ **Breaking change:** the policy is on by default. Tags signed with an
+Ed25519, DSA or ECDSA P-256 key, an RSA key under 3072 bits, or over SHA-256
+or SHA-1, now fail whenever `require_signed` demands a signature. To keep
+the earlier behaviour, set:
+
+```yaml
+require_key_type: any
+require_rsa_bits: '0'
+require_hash: any
+```
 
 #### `require_github`
 
@@ -661,6 +728,9 @@ When enabled, the action will output:
 | tag_type                | Detected tag type: `semver`, `calver`, `both`, or `other`                                      |
 | signing_type            | Signing method used: `unsigned`, `ssh`, `gpg`, `gpg-unverifiable`, `lightweight`, or `invalid` |
 | signing_key_fingerprint | Primary key fingerprint of the key behind a verified GPG signature (empty unless verified)     |
+| signing_key_type        | Signing-key type, such as `rsa` or `ecdsa-p384` (empty when unsigned or unknown)               |
+| signing_key_bits        | RSA modulus size of the signing key, in bits (empty when not RSA or unknown)                   |
+| signing_hash            | Hash the signature was made over, such as `sha512` (empty when unsigned or unknown)            |
 | development_tag         | Set to `true` if tag contains pre-release/development strings                                  |
 | version_prefix          | Set to `true` if tag has leading v/V character                                                 |
 | tag_name                | The tag name under inspection                                                                  |
@@ -983,6 +1053,52 @@ The action detects signatures using two methods:
 - String validation (`tag_string`) cannot check signatures
 
 ## Requirements
+
+### Signing-key policy
+
+The defaults follow NSA advisory PP-26-4956, which asks that code signing
+use approved algorithms:
+
+<!-- markdownlint-disable MD013 -->
+
+| Suite              | Signatures                      | Hash             |
+| ------------------ | ------------------------------- | ---------------- |
+| CNSA 2.0 (target)  | ML-DSA-87                       | SHA-384, SHA-512 |
+| CNSA 1.0 (interim) | RSA >= 3072 bits, ECDSA P-384   | SHA-384          |
+
+<!-- markdownlint-enable MD013 -->
+
+The advisory names DSA, EdDSA and elliptic curves other than P-384 and P-521
+as not approved. The action reads the key type, RSA size and hash from the
+SSH signature in the tag object, or from GnuPG's status output and a listing
+of the signing key (or subkey) in the keyring that verified the signature.
+For SSH it reads the signature Git verifies, the last one in the tag, and
+leaves the facts unknown when its key is not the one Git reports as
+verified, so a signature quoted in the tag message cannot stand in for it.
+For a certificate, the key compared is the plain key it wraps, as OpenSSH
+reports it; a certificate of a type the action does not know leaves the
+facts unknown.
+That listing runs the same GnuPG program, a `gpg.program` setting
+included, against the same keyring and in the directory where Git runs
+it, the top level of the work tree (or the given directory in a bare
+repository), so a wrapper's relative keyring names one place. A relative
+`GNUPGHOME` resolves once, against the caller's working directory. The
+action resolves a `gpg.program` to one absolute path and has Git run that
+path too: a bare name from the absolute `PATH` entries alone, failing when
+none holds it, and a relative path from that same directory. With no
+`gpg.program` set, it runs the `gpg` on an absolute `PATH` entry the same
+way. It resolves the program when the signature Git verifies is an
+OpenPGP one and at no other time, so an SSH-signed tag needs no GnuPG.
+When a tag carries both a verified and an unverifiable GPG signature, the
+action reports it as `gpg-unverifiable` and reads the facts of the
+unverifiable one.
+
+ML-DSA-87 is accepted by the policy, but verifying such a signature depends
+on the runner's OpenSSH or GnuPG supporting it. Runner support alone is not
+enough: the action does not yet read an ML-DSA key from an SSH or OpenPGP
+signature, so the names `mldsa-44`, `mldsa-65` and `mldsa-87` are reserved
+for now. An ML-DSA signature is reported under another name, or as unknown,
+and fails while `require_key_type` is not `any`.
 
 ### Signature Verification Result Codes
 

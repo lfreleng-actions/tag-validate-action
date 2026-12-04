@@ -578,6 +578,9 @@ jobs:
         with:
           tag_location: test-repo-semver/v0.1.6-gpg-unknown
           require_signed: gpg
+          require_key_type: any
+          require_rsa_bits: '0'
+          require_hash: any
 
       - name: "Verify require_signed=true rejects GPG-unverifiable tag"
         shell: bash
@@ -599,6 +602,9 @@ jobs:
         with:
           tag_location: test-repo-semver/v0.1.4-gpg-test
           require_signed: gpg
+          require_key_type: any
+          require_rsa_bits: '0'
+          require_hash: any
 
       - name: "Verify require_signed=true with GPG tag"
         shell: bash
@@ -633,6 +639,9 @@ jobs:
         with:
           tag_location: test-repo-semver/v0.1.3-ssh-signed
           require_signed: ssh
+          require_key_type: any
+          require_rsa_bits: '0'
+          require_hash: any
 
       - name: "Test require_signed=true with unsigned tag (should fail)"
         uses: $/
@@ -641,6 +650,9 @@ jobs:
         with:
           tag_location: test-repo-semver/v0.1.2-unsigned
           require_signed: gpg
+          require_key_type: any
+          require_rsa_bits: '0'
+          require_hash: any
 
       - name: "Verify require_signed=true rejected unsigned tag"
         shell: bash
@@ -659,6 +671,9 @@ jobs:
         with:
           tag_location: test-repo-semver/v0.1.2-unsigned
           require_signed: unsigned
+          require_key_type: any
+          require_rsa_bits: '0'
+          require_hash: any
 
       - name: "Test no signature requirement with any tag (should pass)"
         uses: $/
@@ -734,7 +749,8 @@ jobs:
         run: |
           echo "Testing v0.1.0 with Python CLI"
           tag-validate verify v0.1.0 --require-type semver \
-            --require-signed ssh --json > result.json
+            --require-signed ssh --require-key-type any \
+            --require-rsa-bits 0 --require-hash any --json > result.json
           cat result.json
 
           # Check success
@@ -769,7 +785,8 @@ jobs:
         run: |
           echo "Testing v0.1.1 with Python CLI"
           tag-validate verify v0.1.1 --require-type semver \
-            --require-signed ssh --json > result.json
+            --require-signed ssh --require-key-type any \
+            --require-rsa-bits 0 --require-hash any --json > result.json
           cat result.json
 
           # Check success
@@ -855,6 +872,9 @@ jobs:
         with:
           tag_location: v0.0.1-trusted-gpg
           require_signed: gpg
+          require_key_type: any
+          require_rsa_bits: '0'
+          require_hash: any
           trusted_gpg_keys: ${{ steps.keys.outputs.release_key }}
           require_fingerprint: ${{ steps.keys.outputs.release_fpr }}
 
@@ -943,6 +963,9 @@ jobs:
         with:
           tag_string: "1.0.0"
           require_signed: unsigned
+          require_key_type: any
+          require_rsa_bits: '0'
+          require_hash: any
 
       - name: "Test case insensitivity"
         uses: $/
@@ -951,6 +974,9 @@ jobs:
           tag_string: "1.0.0"
           require_type: SEMVER
           require_signed: UNSIGNED
+          require_key_type: any
+          require_rsa_bits: '0'
+          require_hash: any
 
 
       - name: "Verify case insensitivity"
