@@ -57,7 +57,7 @@ class TagValidator(VersionSchemeMixin):
 
         Args:
             tag: Version string to validate (e.g., "v1.2.3", "2024.01.15")
-            allow_prefix: Whether to allow 'v' prefix (default: True)
+            allow_prefix: Whether to allow a 'v' or 'V' prefix (default: True)
             strict_semver: Whether to enforce strict SemVer compliance (default: False)
 
         Returns:
@@ -159,7 +159,7 @@ class TagValidator(VersionSchemeMixin):
 
         Args:
             tag: Version string to parse
-            allow_prefix: Whether to allow 'v' prefix
+            allow_prefix: Whether to allow a 'v' or 'V' prefix
 
         Returns:
             VersionInfo: Parsed version information

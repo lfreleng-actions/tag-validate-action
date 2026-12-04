@@ -37,6 +37,14 @@ class WorkflowVersionMixin(WorkflowContext):
         version_result = self._validate_version(tag_name)
         result.version_info = version_result
 
+        # Development rejection applies whether or not a type is required
+        if self.config.reject_development and version_result.is_development:
+            result.is_valid = False
+            result.add_error(
+                f"Development version '{tag_name}' is not allowed (reject_development)"
+            )
+            return False
+
         # Only enforce type requirements if explicitly configured
         if (
             self.config.require_semver or self.config.require_calver

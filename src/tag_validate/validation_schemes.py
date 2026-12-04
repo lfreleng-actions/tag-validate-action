@@ -41,11 +41,12 @@ class VersionSchemeMixin:
         "preview",
         "test",
         "nightly",
+        "canary",
     ]
 
-    # SemVer pattern: v?MAJOR.MINOR.PATCH[-PRERELEASE][+BUILD]
+    # SemVer pattern: [vV]?MAJOR.MINOR.PATCH[-PRERELEASE][+BUILD]
     SEMVER_PATTERN = re.compile(
-        r"^v?"  # Optional 'v' prefix
+        r"^[vV]?"  # Optional 'v' or 'V' prefix
         r"(?P<major>0|[1-9]\d*)"  # Major version
         r"\."
         r"(?P<minor>0|[1-9]\d*)"  # Minor version
@@ -58,9 +59,9 @@ class VersionSchemeMixin:
         re.VERBOSE,
     )
 
-    # CalVer pattern: v?YYYY.MM.DD or YYYY.MM.MICRO
+    # CalVer pattern: [vV]?YYYY.MM.DD or YYYY.MM.MICRO
     CALVER_PATTERN = re.compile(
-        r"^v?"  # Optional 'v' prefix
+        r"^[vV]?"  # Optional 'v' or 'V' prefix
         r"(?P<year>\d{4})"  # Year (4 digits)
         r"\."
         r"(?P<month>0?[1-9]|1[0-2])"  # Month (1-12, optional leading zero)
@@ -84,7 +85,7 @@ class VersionSchemeMixin:
 
         Args:
             tag: Version string to validate
-            allow_prefix: Whether to allow 'v' prefix
+            allow_prefix: Whether to allow a 'v' or 'V' prefix
             strict: Whether to enforce strict SemVer (no prefix, exact format)
 
         Returns:
@@ -99,13 +100,13 @@ class VersionSchemeMixin:
         logger.debug(f"Validating as SemVer: {tag}")
 
         # Check for prefix
-        has_prefix = tag.startswith("v")
+        has_prefix = tag[:1] in ("v", "V")
         if has_prefix and not allow_prefix:
             return VersionInfo(
                 raw=tag,
                 is_valid=False,
                 version_type="semver",
-                errors=["Version prefix 'v' not allowed in strict mode"],
+                errors=["Version prefix 'v' or 'V' not allowed in strict mode"],
             )
 
         if strict and has_prefix:
@@ -113,7 +114,7 @@ class VersionSchemeMixin:
                 raw=tag,
                 is_valid=False,
                 version_type="semver",
-                errors=["Strict SemVer does not allow 'v' prefix"],
+                errors=["Strict SemVer does not allow 'v' or 'V' prefix"],
             )
 
         # Match against SemVer pattern
@@ -196,7 +197,7 @@ class VersionSchemeMixin:
 
         Args:
             tag: Version string to validate
-            allow_prefix: Whether to allow 'v' prefix
+            allow_prefix: Whether to allow a 'v' or 'V' prefix
 
         Returns:
             VersionInfo: Validation result with parsed components
@@ -210,13 +211,13 @@ class VersionSchemeMixin:
         logger.debug(f"Validating as CalVer: {tag}")
 
         # Check for prefix
-        has_prefix = tag.startswith("v")
+        has_prefix = tag[:1] in ("v", "V")
         if has_prefix and not allow_prefix:
             return VersionInfo(
                 raw=tag,
                 is_valid=False,
                 version_type="calver",
-                errors=["Version prefix 'v' not allowed"],
+                errors=["Version prefix 'v' or 'V' not allowed"],
             )
 
         # Match against CalVer pattern
@@ -305,7 +306,7 @@ class VersionSchemeMixin:
         """Check if a version string indicates a development release.
 
         Development versions are identified by common suffixes like:
-        alpha, beta, rc, dev, snapshot, pre, preview, test, nightly
+        alpha, beta, rc, dev, snapshot, pre, preview, test, nightly, canary
 
         Args:
             tag: Version string to check

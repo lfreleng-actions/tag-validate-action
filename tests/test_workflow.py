@@ -353,6 +353,36 @@ class TestValidationWorkflow:
 
         assert workflow._check_version_requirements(stable_version) is True
 
+    def test_check_version_requirements_reject_development_canary(self):
+        """Test reject_development rejects a canary pre-release tag."""
+        config = ValidationConfig(reject_development=True)
+        workflow = ValidationWorkflow(config)
+
+        version_info = workflow._validate_version("v1.2.3-canary.1")
+
+        assert version_info.is_valid
+        assert workflow._check_version_requirements(version_info) is False
+
+    @pytest.mark.parametrize("tag_name", ["v1.2.3-canary.1", "v1.2.3-rc1"])
+    def test_run_version_step_reject_development_without_type(self, tag_name):
+        """Test reject_development fails a development tag with no require_type."""
+        config = ValidationConfig(reject_development=True)
+        workflow = ValidationWorkflow(config)
+        result = ValidationResult(tag_name=tag_name, config=config)
+
+        assert workflow._run_version_step(result, tag_name) is False
+        assert result.is_valid is False
+        assert any("Development version" in error for error in result.errors)
+
+    def test_run_version_step_reject_development_allows_release(self):
+        """Test reject_development lets a release tag through."""
+        config = ValidationConfig(reject_development=True)
+        workflow = ValidationWorkflow(config)
+        result = ValidationResult(tag_name="v1.2.3", config=config)
+
+        assert workflow._run_version_step(result, "v1.2.3") is True
+        assert result.is_valid is True
+
     def test_check_signature_requirements_signed_required(self):
         """Test signature requirements when signing is required."""
         config = ValidationConfig(require_signed=True)

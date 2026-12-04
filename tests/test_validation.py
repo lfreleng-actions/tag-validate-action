@@ -103,7 +103,7 @@ class TestTagValidator:
         result = validator.validate_semver("v1.2.3", strict=True)
 
         assert not result.is_valid
-        assert "Strict SemVer does not allow 'v' prefix" in result.errors[0]
+        assert "Strict SemVer does not allow 'v' or 'V' prefix" in result.errors[0]
 
     def test_validate_semver_no_prefix_allowed(self):
         """Test SemVer validation when prefix is not allowed."""
@@ -318,6 +318,11 @@ class TestTagValidator:
         assert validator.is_development_tag("v1.2.3-Beta")
         assert validator.is_development_tag("v1.2.3-RC")
 
+    def test_is_development_tag_canary(self):
+        """Test development tag detection with a canary pre-release."""
+        validator = TagValidator()
+        assert validator.is_development_tag("v1.2.3-canary.1")
+
     def test_is_development_tag_stable(self):
         """Test development tag detection with stable version."""
         validator = TagValidator()
@@ -335,6 +340,51 @@ class TestTagValidator:
         """Test prefix detection with uppercase 'V'."""
         validator = TagValidator()
         assert validator.has_version_prefix("V1.2.3")
+
+    def test_validate_version_semver_uppercase_prefix(self):
+        """Test an uppercase 'V' SemVer tag validates as SemVer."""
+        validator = TagValidator()
+        result = validator.validate_version("V1.2.3")
+
+        assert result.is_valid
+        assert result.version_type == "semver"
+        assert result.has_prefix
+
+    def test_validate_version_calver_uppercase_prefix(self):
+        """Test uppercase 'V' CalVer tags validate as CalVer or both."""
+        validator = TagValidator()
+
+        both = validator.validate_version("V2025.1.15")
+        assert both.version_type == "both"
+        assert both.has_prefix
+
+        calver = validator.validate_version("V2025.02.3-rc.1")
+        assert calver.version_type == "calver"
+        assert calver.has_prefix
+
+    def test_validate_semver_strict_uppercase_prefix_fails(self):
+        """Test strict SemVer rejects an uppercase 'V' prefix."""
+        validator = TagValidator()
+        result = validator.validate_semver("V1.2.3", strict=True)
+
+        assert not result.is_valid
+        assert "does not allow" in result.errors[0]
+
+    def test_validate_semver_uppercase_prefix_not_allowed(self):
+        """Test SemVer rejects 'V' when the prefix is not allowed."""
+        validator = TagValidator()
+        result = validator.validate_semver("V1.2.3", allow_prefix=False)
+
+        assert not result.is_valid
+        assert "not allowed" in result.errors[0]
+
+    def test_validate_calver_uppercase_prefix_not_allowed(self):
+        """Test CalVer rejects 'V' when the prefix is not allowed."""
+        validator = TagValidator()
+        result = validator.validate_calver("V2025.01.15", allow_prefix=False)
+
+        assert not result.is_valid
+        assert "not allowed" in result.errors[0]
 
     def test_has_version_prefix_no_prefix(self):
         """Test prefix detection without prefix."""
