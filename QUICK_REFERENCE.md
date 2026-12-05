@@ -44,14 +44,17 @@ jobs:
 
 <!-- markdownlint-disable MD013 -->
 
-| Input            | Values                                      | Default      | Description                       |
-| ---------------- | ------------------------------------------- | ------------ | --------------------------------- |
-| `tag_location`   | `ORG/REPO/TAG`                              | `''`         | Remote tag path                   |
-| `tag_string`     | Any string                                  | `''`         | Tag string to check               |
-| `require_type`   | `semver`, `calver`, `none`                  | `none`       | Required format                   |
-| `require_signed` | `true`, `ssh`, `gpg`, `false`, `ambivalent` | `ambivalent` | Signature rule                    |
-| `permit_missing` | `true`, `false`                             | `false`      | Allow missing tags                |
-| `token`          | GitHub token                                | `''`         | Token for authenticated API calls |
+| Input              | Values                                      | Default                              | Description                       |
+| ------------------ | ------------------------------------------- | ------------------------------------ | --------------------------------- |
+| `tag_location`     | `ORG/REPO/TAG`                              | `''`                                 | Remote tag path                   |
+| `tag_string`       | Any string                                  | `''`                                 | Tag string to check               |
+| `require_type`     | `semver`, `calver`, `none`                  | `none`                               | Required format                   |
+| `require_signed`   | `true`, `ssh`, `gpg`, `false`, `ambivalent` | `ambivalent`                         | Signature rule                    |
+| `require_key_type` | Key types, or `any`                         | `rsa,ecdsa-p384,ecdsa-p521,mldsa-87` | Signing-key types accepted        |
+| `require_rsa_bits` | Bits, or `0`                                | `3072`                               | Smallest RSA key accepted         |
+| `require_hash`     | Hashes, or `any`                            | `sha384,sha512`                      | Signature hashes accepted         |
+| `permit_missing`   | `true`, `false`                             | `false`                              | Allow missing tags                |
+| `token`            | GitHub token                                | `''`                                 | Token for authenticated API calls |
 
 <!-- markdownlint-enable MD013 -->
 
@@ -59,14 +62,17 @@ jobs:
 
 <!-- markdownlint-disable MD013 -->
 
-| Output            | Values                                                                 | Description             |
-| ----------------- | ---------------------------------------------------------------------- | ----------------------- |
-| `valid`           | `true`, `false`                                                        | Check passed?           |
-| `tag_type`        | `semver`, `calver`, `unknown`                                          | Detected version format |
-| `signing_type`    | `unsigned`, `ssh`, `gpg`, `gpg-unverifiable`, `lightweight`, `invalid` | Signature type          |
-| `development_tag` | `true`, `false`                                                        | Contains dev keywords?  |
-| `version_prefix`  | `true`, `false`                                                        | Has v/V prefix?         |
-| `tag_name`        | String                                                                 | Tag under inspection    |
+| Output             | Values                                                                 | Description             |
+| ------------------ | ---------------------------------------------------------------------- | ----------------------- |
+| `valid`            | `true`, `false`                                                        | Check passed?           |
+| `tag_type`         | `semver`, `calver`, `unknown`                                          | Detected version format |
+| `signing_type`     | `unsigned`, `ssh`, `gpg`, `gpg-unverifiable`, `lightweight`, `invalid` | Signature type          |
+| `signing_key_type` | `rsa`, `ecdsa-p384`, `ed25519`, ... or empty                           | Signing-key type        |
+| `signing_key_bits` | RSA size in bits, or empty                                             | RSA key size            |
+| `signing_hash`     | `sha256`, `sha512`, ... or empty                                       | Signature hash          |
+| `development_tag`  | `true`, `false`                                                        | Contains dev keywords?  |
+| `version_prefix`   | `true`, `false`                                                        | Has v/V prefix?         |
+| `tag_name`         | String                                                                 | Tag under inspection    |
 
 <!-- markdownlint-enable MD013 -->
 
@@ -175,6 +181,19 @@ require_signed: false      + unsigned         = ✅ Pass
 require_signed: false      + ssh/gpg          = ❌ Fail
 ```
 
+### Signing-Key Policy Checks
+
+Applies when `require_signed` demands a signature and the tag carries one.
+
+```text
+defaults + RSA-3072/4096, ECDSA P-384/P-521, SHA-384/512 = ✅ Pass
+defaults + RSA-2048, DSA, ECDSA P-256, Ed25519          = ❌ Fail
+defaults + SHA-256 or SHA-1                             = ❌ Fail
+defaults + key size or curve unknown                    = ❌ Fail
+require_key_type: any, require_rsa_bits: '0',
+require_hash: any                                       = earlier behaviour
+```
+
 ## Input Priority
 
 ```text
@@ -278,6 +297,9 @@ v1.0.0          → development_tag: false
 
 ❌ Tag has GPG signature
    → require_signed: ssh but tag is GPG-signed
+
+❌ Tag signing key is ed25519; require_key_type allows rsa, ecdsa-p384, ...
+   → Sign with an accepted key, or set require_key_type
 
 ❌ Remote tag not found
    → Tag doesn't exist at specified location

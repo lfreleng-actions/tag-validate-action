@@ -330,7 +330,8 @@ jobs:
         shell: bash
         run: |
           tag-validate verify v0.1.0 --require-type semver \
-            --require-signed true --json > result.json
+            --require-signed true --require-key-type any \
+            --require-rsa-bits 0 --require-hash any --json > result.json
 
           # Check success
           if [ "$(jq -r '.success' result.json)" != "true" ]; then
@@ -357,7 +358,8 @@ jobs:
         shell: bash
         run: |
           tag-validate verify v0.1.1 --require-type semver \
-            --require-signed true --json > result.json
+            --require-signed true --require-key-type any \
+            --require-rsa-bits 0 --require-hash any --json > result.json
 
           # Check success
           if [ "$(jq -r '.success' result.json)" != "true" ]; then

@@ -11,6 +11,14 @@ Typer parameter declarations live here so the command functions in
 
 import typer
 
+from .signing_facts import (
+    DEFAULT_HASHES,
+    DEFAULT_KEY_TYPES,
+    DEFAULT_RSA_BITS,
+    HASH_NAMES,
+    KEY_TYPE_NAMES,
+)
+
 # --- validate ---
 
 VALIDATE_VERSION_STRING = typer.Argument(
@@ -103,6 +111,33 @@ VERIFY_PERMIT_EXPIRED_KEY = typer.Option(
     False,
     "--permit-expired-key",
     help=("Count a good GPG signature made before its key expired as verified"),
+)
+
+VERIFY_REQUIRE_KEY_TYPE = typer.Option(
+    ",".join(DEFAULT_KEY_TYPES),
+    "--require-key-type",
+    help=(
+        "Signing-key types accepted when a signature is required "
+        f"(comma-separated): {', '.join(KEY_TYPE_NAMES)}; 'any' disables"
+    ),
+)
+
+VERIFY_REQUIRE_RSA_BITS = typer.Option(
+    str(DEFAULT_RSA_BITS),
+    "--require-rsa-bits",
+    help=(
+        "Smallest RSA modulus accepted when a signature is required, "
+        "in bits; '0' disables"
+    ),
+)
+
+VERIFY_REQUIRE_HASH = typer.Option(
+    ",".join(DEFAULT_HASHES),
+    "--require-hash",
+    help=(
+        "Signature hashes accepted when a signature is required "
+        f"(comma-separated): {', '.join(HASH_NAMES)}; 'any' disables"
+    ),
 )
 
 VERIFY_REQUIRE_GITHUB = typer.Option(

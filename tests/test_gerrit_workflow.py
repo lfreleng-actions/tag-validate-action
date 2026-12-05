@@ -423,6 +423,9 @@ class TestGerritWorkflowIntegration:
         mock_signature = SignatureInfo(
             type="ssh",
             verified=True,
+            signing_key_type="rsa",
+            signing_key_bits=4096,
+            signing_hash="sha512",
             signer_email="john@example.com",
             fingerprint="SHA256:abc123def456",
         )
@@ -489,6 +492,9 @@ class TestGerritWorkflowIntegration:
         mock_signature = SignatureInfo(
             type="gpg",
             verified=True,
+            signing_key_type="rsa",
+            signing_key_bits=4096,
+            signing_hash="sha512",
             signer_email="john@example.com",
             key_id="ABC123",
         )
@@ -557,6 +563,9 @@ class TestGerritWorkflowIntegration:
         mock_signature = SignatureInfo(
             type="gpg",
             verified=True,
+            signing_key_type="rsa",
+            signing_key_bits=4096,
+            signing_hash="sha512",
             signer_email="john@example.com",
             key_id="ABCD1234EFGH5678",
         )
@@ -656,6 +665,9 @@ class TestGerritWorkflowIntegration:
         mock_signature = SignatureInfo(
             type="ssh",
             verified=True,
+            signing_key_type="rsa",
+            signing_key_bits=4096,
+            signing_hash="sha512",
             signer_email="john@example.com",
             fingerprint="SHA256:abc123def456",
         )
@@ -722,6 +734,9 @@ class TestGerritWorkflowIntegration:
         mock_signature = SignatureInfo(
             type="ssh",
             verified=True,
+            signing_key_type="rsa",
+            signing_key_bits=4096,
+            signing_hash="sha512",
             signer_email="john@example.com",
             fingerprint="SHA256:abc123def456",
         )

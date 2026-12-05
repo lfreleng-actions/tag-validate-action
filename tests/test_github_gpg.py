@@ -123,6 +123,13 @@ async def _validate(
     owners: list[str] | None = None,
     **config: Any,
 ):
+    # The signers' Ed25519 keys fall outside the default signing-key policy
+    config = {
+        "require_key_type": None,
+        "require_rsa_bits": 0,
+        "require_hash": None,
+        **config,
+    }
     workflow = ValidationWorkflow(
         ValidationConfig(require_github=True, **config), repo_path=signer.repo
     )
@@ -363,6 +370,12 @@ class TestGitHubGpgVerification:
                 "dev",
                 "--require-signed",
                 "ssh,gpg-unverifiable",
+                "--require-key-type",
+                "any",
+                "--require-rsa-bits",
+                "0",
+                "--require-hash",
+                "any",
                 "--token",
                 TOKEN,
             ],

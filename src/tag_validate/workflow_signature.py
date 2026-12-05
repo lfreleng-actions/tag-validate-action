@@ -11,6 +11,7 @@ import logging
 
 from .gpg_trust import describe_key_state, normalize_fingerprint
 from .models import SignatureInfo, TagInfo, ValidationResult
+from .signing_policy import config_policy, policy_applies, policy_errors
 from .workflow_context import WorkflowContext
 from .workflow_types import _TagLocationRequest
 
@@ -59,7 +60,9 @@ class WorkflowSignatureMixin(WorkflowContext):
                 signature_info = verified
                 result.signature_info = signature_info
 
-            if not self._check_signature_requirements(signature_info, result):
+            if not self._check_signature_requirements(
+                signature_info, result
+            ) or not self._check_signing_policy(signature_info, result):
                 result.is_valid = False
                 return None
         except Exception as e:
@@ -144,6 +147,24 @@ class WorkflowSignatureMixin(WorkflowContext):
                 "permit_expired_key"
             )
         return passed
+
+    def _check_signing_policy(
+        self,
+        signature_info: SignatureInfo,
+        result: ValidationResult,
+    ) -> bool:
+        """Judge an accepted signature's key type, RSA size and hash.
+
+        Runs only when a signature is required and the tag carries one;
+        each failed requirement adds its own error.
+        """
+        if not policy_applies(self.config, signature_info):
+            return True
+        errors = policy_errors(signature_info, config_policy(self.config))
+        for error in errors:
+            result.add_error(error)
+            logger.warning(error)
+        return not errors
 
     def _check_fingerprint_pin(
         self,

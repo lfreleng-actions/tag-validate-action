@@ -198,6 +198,15 @@ tag-validate verify <tag-location> [OPTIONS]
   expired as verified (revoked keys and later signatures still fail). Verifies
   with the `gpg` on `PATH`, ignoring `gpg.program`
 - `--skip-version-validation` - Skip version format validation (only check signature)
+- `--require-key-type TYPE[,TYPE...]` - Signing-key types accepted when
+  `--require-signed` demands a signature (default
+  `rsa,ecdsa-p384,ecdsa-p521,mldsa-87`; `any` disables)
+- `--require-rsa-bits BITS` - Smallest RSA modulus accepted, in bits
+  (default `3072`; `0` disables)
+- `--require-hash HASH[,HASH...]` - Signature hashes accepted (default
+  `sha384,sha512`; `any` disables). A key size, curve or hash a check
+  needs but cannot read fails the tag; see the action README's
+  signing-key policy
 - `--require-github` - Verify signing key is registered to a GitHub account.
   A GPG signature whose key the runner lacks is verified against the
   matching key registered to the account, unless `--trusted-gpg-keys` is set
@@ -457,8 +466,11 @@ primary key behind the signature), `key_source` (`supplied`, `keyring`,
 or `github` when `--require-github` verified the tag against the signer's
 key on GitHub) and `key_expired` (`true` when `--permit-expired-key`
 admitted an expired key). Set `TAG_VALIDATE_GPG_KEY_DETAILS=true` to
-report them without those options, as the action does; otherwise the JSON
-keeps its earlier shape.
+report them without those options, as the action does.
+
+`signature_details` always carries `signing_key_type` (such as `rsa` or
+`ecdsa-p384`), `signing_key_bits` (the RSA modulus size) and
+`signing_hash` (such as `sha512`), each `null` when unknown.
 
 ## Programmatic Usage
 
@@ -618,6 +630,11 @@ config = ValidationConfig(
     # Signature requirements
     require_signed=True,  # Require tag to be signed
     require_unsigned=False,  # Require tag to be unsigned
+    # Signing-key policy, applied when a signature is required;
+    # None (or 0 for the RSA size) switches a check off
+    require_key_type=["rsa", "ecdsa-p384", "ecdsa-p521", "mldsa-87"],
+    require_rsa_bits=3072,
+    require_hash=["sha384", "sha512"],
     # GitHub verification
     require_github=True,  # Verify key on GitHub
     # Version filtering

@@ -74,6 +74,9 @@ class TestValidationWorkflow:
         mock_signature_info = SignatureInfo(
             type="gpg",
             verified=True,
+            signing_key_type="rsa",
+            signing_key_bits=4096,
+            signing_hash="sha512",
             key_id="1234567890ABCDEF",
             signer_email="test@example.com",
         )
@@ -192,6 +195,9 @@ class TestValidationWorkflow:
         mock_signature_info = SignatureInfo(
             type="gpg",
             verified=True,
+            signing_key_type="rsa",
+            signing_key_bits=4096,
+            signing_hash="sha512",
             key_id="1234567890ABCDEF",
             signer_email="test@example.com",
         )
@@ -245,6 +251,9 @@ class TestValidationWorkflow:
         mock_signature_info = SignatureInfo(
             type="gpg",
             verified=True,
+            signing_key_type="rsa",
+            signing_key_bits=4096,
+            signing_hash="sha512",
             key_id="1234567890ABCDEF",
             signer_email="test@example.com",
         )
@@ -717,6 +726,9 @@ class TestValidationWorkflow:
         mock_signature = SignatureInfo(
             type="gpg",
             verified=True,
+            signing_key_type="rsa",
+            signing_key_bits=4096,
+            signing_hash="sha512",
             key_id="12345",
         )
 

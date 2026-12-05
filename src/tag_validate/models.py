@@ -38,6 +38,7 @@ from .models_keys import (
     KeyVerificationResult,
     SSHKeyInfo,
 )
+from .signing_facts import DEFAULT_HASHES, DEFAULT_KEY_TYPES, DEFAULT_RSA_BITS
 
 
 class TagInfo(BaseModel):
@@ -108,6 +109,19 @@ class SignatureInfo(BaseModel):
     key_expiry: str | None = Field(
         default=None, description="When the signing key expired (ISO 8601 UTC)"
     )
+    signing_key_type: str | None = Field(
+        default=None,
+        description=(
+            "Signing key type, e.g. rsa, ecdsa-p384 or ed25519; the bare "
+            "algorithm (ecdsa, eddsa) when the curve is unknown"
+        ),
+    )
+    signing_key_bits: int | None = Field(
+        default=None, description="RSA modulus size of the signing key, in bits"
+    )
+    signing_hash: str | None = Field(
+        default=None, description="Hash algorithm of the signature, e.g. sha512"
+    )
 
 
 class ValidationConfig(BaseModel):
@@ -132,6 +146,21 @@ class ValidationConfig(BaseModel):
     allowed_signature_types: list[str] | None = Field(
         default=None,
         description="Specific signature types allowed (gpg, ssh, gpg-unverifiable, unsigned)",
+    )
+
+    # Signing-key policy; None or 0 switches a check off
+    require_key_type: list[str] | None = Field(
+        default_factory=lambda: list(DEFAULT_KEY_TYPES),
+        description="Signing-key types accepted when a signature is required",
+    )
+    require_rsa_bits: int = Field(
+        default=DEFAULT_RSA_BITS,
+        ge=0,
+        description="Smallest RSA modulus accepted, in bits",
+    )
+    require_hash: list[str] | None = Field(
+        default_factory=lambda: list(DEFAULT_HASHES),
+        description="Signature hashes accepted when a signature is required",
     )
 
     # GPG key trust
