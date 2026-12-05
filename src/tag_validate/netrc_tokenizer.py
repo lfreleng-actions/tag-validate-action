@@ -29,8 +29,11 @@ _ESCAPE_REPLACEMENTS = {
     "\\": "\\",
 }
 
-# Marker wrapped around quoted strings while splitting on whitespace.
-_PLACEHOLDER_MARKER = "\x00QUOTED"
+# Splits a line into quoted strings, whitespace runs, and bare text. A
+# lone '"' that opens no complete quoted string is bare text.
+_LINE_PART_PATTERN = re.compile(
+    rf"(?P<quoted>{QUOTED_STRING_PATTERN.pattern})|(?P<space>\s+)|[^\s\"]+|\""
+)
 
 
 def unescape_quoted_string(s: str) -> str:
@@ -67,10 +70,21 @@ def strip_inline_comment(text: str) -> str:
     if "#" not in text:
         return text
     in_quotes = False
+    escaped = False
     for i, char in enumerate(text):
-        if char == '"' and (i == 0 or text[i - 1] != "\\"):
-            in_quotes = not in_quotes
-        elif char == "#" and not in_quotes:
+        if escaped:
+            escaped = False
+        elif in_quotes:
+            # Inside quotes a backslash escapes the next character, so
+            # `\\"` is an escaped backslash followed by the closing quote.
+            if char == "\\":
+                escaped = True
+            elif char == '"':
+                in_quotes = False
+        elif char == '"':
+            if i == 0 or text[i - 1] != "\\":
+                in_quotes = True
+        elif char == "#":
             return text[:i]
     return text
 
@@ -94,15 +108,30 @@ def _strip_comments(content: str) -> list[str]:
     return lines
 
 
-def _restore_placeholders(raw_token: str, placeholders: dict[str, str]) -> str:
-    """Substitute any quoted-string placeholders embedded in a token."""
-    processed_token = raw_token
-    for placeholder, quoted in placeholders.items():
-        if placeholder in processed_token:
-            processed_token = processed_token.replace(
-                placeholder, unescape_quoted_string(quoted)
-            )
-    return processed_token
+def _split_line(line: str) -> list[str]:
+    """Split one comment-free line into tokens.
+
+    A token is a run of non-whitespace text in which quoted strings,
+    whitespace included, are unescaped in place. Bare text is kept
+    verbatim.
+    """
+    tokens: list[str] = []
+    parts: list[str] | None = None
+    for match in _LINE_PART_PATTERN.finditer(line):
+        if match.group("space") is not None:
+            if parts is not None:
+                tokens.append("".join(parts))
+                parts = None
+            continue
+        if parts is None:
+            parts = []
+        text = match.group(0)
+        if match.group("quoted") is not None:
+            text = unescape_quoted_string(text)
+        parts.append(text)
+    if parts is not None:
+        tokens.append("".join(parts))
+    return tokens
 
 
 def tokenize(content: str) -> list[str]:
@@ -120,38 +149,8 @@ def tokenize(content: str) -> list[str]:
         List of tokens, including "\n" tokens for line boundaries.
     """
     tokens: list[str] = []
-    # Process line by line to preserve newline information
-    lines = _strip_comments(content)
-
-    # Find all quoted strings and replace with placeholders
-    placeholders: dict[str, str] = {}
-    placeholder_idx = 0
-
-    def replace_quoted(match: re.Match[str]) -> str:
-        nonlocal placeholder_idx
-        placeholder = f"{_PLACEHOLDER_MARKER}{placeholder_idx}\x00"
-        placeholders[placeholder] = match.group(0)
-        placeholder_idx += 1
-        return placeholder
-
-    # Process each line, preserving newline tokens
-    for line in lines:
-        # Replace quoted strings with placeholders
-        processed_line = QUOTED_STRING_PATTERN.sub(replace_quoted, line)
-
-        # Split on whitespace
-        raw_tokens = processed_line.split()
-
-        # Restore quoted strings and unescape
-        for raw_token in raw_tokens:
-            if raw_token in placeholders:
-                tokens.append(unescape_quoted_string(placeholders[raw_token]))
-            elif _PLACEHOLDER_MARKER in raw_token:
-                # Handle case where placeholder is part of larger token
-                tokens.append(_restore_placeholders(raw_token, placeholders))
-            else:
-                tokens.append(raw_token)
-
+    for line in _strip_comments(content):
+        tokens.extend(_split_line(line))
         # Add newline token to mark end of line
         tokens.append("\n")
 

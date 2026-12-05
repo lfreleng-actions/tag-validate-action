@@ -648,6 +648,84 @@ class TestCalVerAcceptedForms:
         assert "Invalid day" in result.errors[0]
 
 
+class TestSchemeInputBoundaries:
+    """Inputs found by fuzzing that the schemes once accepted or crashed on."""
+
+    @pytest.mark.parametrize(
+        "tag",
+        [
+            "1.2.3\n",
+            "v1.2.3\n",
+            "2024.1\n",
+            "2024.01.15\n",
+            "1\u0662.0.0",
+            "1.2.3\u0663",
+            "\u0662\u0660\u0662\u0664.1",
+            "2024.1.1\u0665",
+        ],
+    )
+    def test_newline_and_non_ascii_digits_are_other(self, tag):
+        """SemVer 2.0.0 and CalVer components are ASCII, with no line break."""
+        result = TagValidator().validate_version(tag)
+
+        assert result.version_type == "other"
+        assert result.normalized == tag
+
+    @pytest.mark.parametrize(
+        "tag",
+        [
+            "1" * 4301 + ".0.0",
+            "1.0." + "1" * 4301,
+            "2024.1." + "1" * 4301,
+            "2024.1.1." + "1" * 4301,
+        ],
+    )
+    def test_oversized_component_does_not_raise(self, tag):
+        """A component int() cannot convert is not a valid version."""
+        validator = TagValidator()
+
+        assert not validator.validate_semver(tag).is_valid
+        assert not validator.validate_calver(tag).is_valid
+        assert validator.validate_version(tag).version_type == "other"
+
+    @pytest.mark.parametrize(
+        "tag",
+        ["1.2.3-" + "9" * 4301, "1.2.3+" + "9" * 4301],
+    )
+    def test_oversized_suffix_does_not_raise_in_strict_mode(self, tag):
+        """PEP 440 converts suffix numbers, so strict mode must not raise."""
+        validator = TagValidator()
+
+        assert not validator.validate_semver(tag, strict=True).is_valid
+        assert validator.validate_version(tag, True, True).version_type == "other"
+        assert validator.validate_version(tag).version_type == "semver"
+
+    def test_component_at_digit_limit_is_parsed(self):
+        """A 4300-digit component is still converted."""
+        result = TagValidator().validate_version("1" * 4300 + ".0.0")
+
+        assert result.version_type == "semver"
+        assert result.major == int("1" * 4300)
+
+    @pytest.mark.parametrize(
+        ("tag", "normalized"),
+        [
+            ("0242.03.3", "0242.3.3"),
+            ("v0099.1", "v0099.1"),
+            ("05.04", "05.4"),
+        ],
+    )
+    def test_calver_normalization_keeps_year_digits(self, tag, normalized):
+        """A normalized CalVer tag keeps its year width and validates again."""
+        validator = TagValidator()
+        result = validator.validate_calver(tag)
+
+        assert result.normalized == normalized
+        again = validator.validate_calver(normalized)
+        assert again.is_valid
+        assert again.normalized == normalized
+
+
 class TestVersionInfoModel:
     """Test VersionInfo model integration with validation."""
 

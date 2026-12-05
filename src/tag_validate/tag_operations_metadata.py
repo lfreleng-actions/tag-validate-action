@@ -141,11 +141,15 @@ class TagMetadataMixin:
 
         match = pattern.search(tag_object)
         if match:
-            timestamp = int(match.group("timestamp"))
             # Convert to ISO 8601 format
             from datetime import UTC, datetime
 
-            dt = datetime.fromtimestamp(timestamp, tz=UTC)
+            try:
+                timestamp = int(match.group("timestamp"))
+                dt = datetime.fromtimestamp(timestamp, tz=UTC)
+            except (OverflowError, OSError, ValueError) as e:
+                logger.debug(f"Tag date out of range: {e}")
+                return None
             iso_date = dt.isoformat()
             logger.debug(f"Extracted tag date: {iso_date}")
             return iso_date

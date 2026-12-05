@@ -213,6 +213,24 @@ No tagger line here"""
 
         assert date is None
 
+    @pytest.mark.parametrize(
+        "timestamp",
+        ["253402300800", "99999999999999999999", "9" * 4301],
+    )
+    def test_extract_tag_date_out_of_range(self, timestamp):
+        """A timestamp datetime cannot represent yields None, not an error."""
+        ops = TagOperations()
+        tag_object = f"tagger John <j@ex.com> {timestamp} +0000"
+
+        assert ops._extract_tag_date(tag_object) is None
+
+    def test_extract_tag_date_last_representable_second(self):
+        """The last second of year 9999 still converts."""
+        ops = TagOperations()
+        tag_object = "tagger John <j@ex.com> 253402300799 +0000"
+
+        assert ops._extract_tag_date(tag_object) == "9999-12-31T23:59:59+00:00"
+
     # Tag Message Extraction Tests
 
     def test_extract_tag_message_basic(self):

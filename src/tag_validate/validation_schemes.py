@@ -11,6 +11,7 @@ as ``TagValidator.validate_semver`` / ``TagValidator.validate_calver``.
 
 import logging
 import re
+from typing import Literal
 
 from packaging.version import InvalidVersion, Version
 
@@ -19,6 +20,18 @@ from .models import VersionInfo
 # Bound to the public module's name so log records keep reporting
 # `tag_validate.validation` no matter which sibling module emits them.
 logger = logging.getLogger(f"{__package__}.validation")
+
+
+def _component_too_large(
+    tag: str, version_type: Literal["semver", "calver"]
+) -> VersionInfo:
+    """Reject a tag whose numeric component exceeds int()'s digit limit."""
+    return VersionInfo(
+        raw=tag,
+        is_valid=False,
+        version_type=version_type,
+        errors=["Numeric version component has too many digits"],
+    )
 
 
 class VersionSchemeMixin:
@@ -45,6 +58,8 @@ class VersionSchemeMixin:
     ]
 
     # SemVer pattern: [vV]?MAJOR.MINOR.PATCH[-PRERELEASE][+BUILD]
+    # SemVer 2.0.0 digits are ASCII only, hence re.ASCII; \Z rather than
+    # $ so a trailing newline does not match.
     SEMVER_PATTERN = re.compile(
         r"^[vV]?"  # Optional 'v' or 'V' prefix
         r"(?P<major>0|[1-9]\d*)"  # Major version
@@ -55,8 +70,8 @@ class VersionSchemeMixin:
         r"(?:-(?P<prerelease>(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)"
         r"(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?"  # Pre-release
         r"(?:\+(?P<build>[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?"  # Build metadata
-        r"$",
-        re.VERBOSE,
+        r"\Z",
+        re.VERBOSE | re.ASCII,
     )
 
     # CalVer pattern: [vV]?YYYY.MM or YY.MM, optionally followed by one
@@ -71,7 +86,8 @@ class VersionSchemeMixin:
         r"(?:(?P<dash_sep>-)(?P<dash_modifier>[a-zA-Z0-9._-]+)"  # -modifier
         r"|(?P<sep>[._])"  # or .modifier / _modifier
         r"(?P<modifier>[0-9A-Za-z]+(?:[._-][0-9A-Za-z]+)*))?"
-        r"$"
+        r"\Z",
+        re.ASCII,
     )
 
     def validate_semver(
@@ -131,9 +147,12 @@ class VersionSchemeMixin:
 
         # Extract components
         groups = match.groupdict()
-        major = int(groups["major"])
-        minor = int(groups["minor"])
-        patch = int(groups["patch"])
+        try:
+            major = int(groups["major"])
+            minor = int(groups["minor"])
+            patch = int(groups["patch"])
+        except ValueError:
+            return _component_too_large(tag, "semver")
         prerelease = groups.get("prerelease")
         build_metadata = groups.get("build")
 
@@ -157,6 +176,8 @@ class VersionSchemeMixin:
                     version_type="semver",
                     errors=[f"Invalid version per PEP 440: {e}"],
                 )
+            except ValueError:
+                return _component_too_large(tag, "semver")
 
         # Check if development version
         is_dev = self.is_development_tag(tag)
@@ -241,10 +262,15 @@ class VersionSchemeMixin:
         year_text = groups["year"]
         year = int(year_text)
         month = int(groups["month"])
-        day_or_micro = (
-            int(groups["day_or_micro"]) if groups["day_or_micro"] is not None else None
-        )
-        micro = int(groups["micro"]) if groups["micro"] is not None else None
+        try:
+            day_or_micro = (
+                int(groups["day_or_micro"])
+                if groups["day_or_micro"] is not None
+                else None
+            )
+            micro = int(groups["micro"]) if groups["micro"] is not None else None
+        except ValueError:
+            return _component_too_large(tag, "calver")
         if groups["dash_sep"]:
             modifier_sep, modifier = groups["dash_sep"], groups["dash_modifier"]
         else:
@@ -259,8 +285,8 @@ class VersionSchemeMixin:
                 errors=[f"Invalid month: {month} (must be 1-12)"],
             )
 
-        # Two-digit years keep their two digits (05.04 -> 05.4)
-        year_str = f"{year:02d}" if len(year_text) == 2 else str(year)
+        # The year keeps its digits (05.04 -> 05.4, 0242.03 -> 0242.3)
+        year_str = year_text
 
         # Validate day/micro component layout
         day: int | None = None

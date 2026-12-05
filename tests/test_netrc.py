@@ -312,6 +312,38 @@ class TestNetrcParserComments:
         assert creds is not None
         assert creds.login == "user"
 
+    @pytest.mark.parametrize(
+        ("content", "password"),
+        [
+            (r'machine h login "user\\" password "#pass"', "#pass"),
+            (r'machine h login "user\\" password pass # password evil', "pass"),
+            (r'machine h login "a\\" password "b" # password "c"', "b"),
+        ],
+    )
+    def test_escaped_backslash_closes_quote(self, content: str, password: str) -> None:
+        r"""A `\\"` inside quotes ends the value; a later `#` is unaffected."""
+        creds = NetrcParser(content).get_credentials("h")
+        assert creds is not None
+        assert creds.password == password
+
+
+class TestNetrcParserBareTokens:
+    """Bare text is returned verbatim, whatever quoted values surround it."""
+
+    @pytest.mark.parametrize(
+        "password",
+        ["\x00QUOTED0\x00", "\x00QUOTED1\x00x", "\x00QUOTED", "a\x00QUOTED0\x00b"],
+    )
+    def test_placeholder_like_text_is_kept(self, password: str) -> None:
+        """Text shaped like an internal placeholder is not substituted."""
+        content = (
+            f'machine h login "user" password {password}\n'
+            'machine g login "u2" password "p2"\n'
+        )
+        creds = NetrcParser(content).get_credentials("h")
+        assert creds is not None
+        assert (creds.login, creds.password) == ("user", password)
+
 
 class TestNetrcParserEdgeCases:
     """Tests for edge cases in NetrcParser."""
