@@ -648,6 +648,9 @@ class TestGerritVerification:
         mock_result.signature_info.primary_fingerprint = None
         mock_result.signature_info.key_source = None
         mock_result.signature_info.key_expired = False
+        mock_result.signature_info.signing_key_type = "ed25519"
+        mock_result.signature_info.signing_key_bits = None
+        mock_result.signature_info.signing_hash = "sha512"
 
         # Version info with all required attributes for JSON
         mock_result.version_info = Mock()

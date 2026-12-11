@@ -28,8 +28,10 @@ from .cli_parsing import (
 )
 from .cli_runtime import reject_input as _reject_input
 from .cli_verify_gpg import GpgTrust, parse_gpg_trust
+from .cli_verify_policy import parse_signing_policy
 from .increment_check import DEFAULT_TAG_AGE_MINUTES
 from .models import ValidationConfig
+from .signing_policy import SigningPolicy
 
 FALSE_VALUES = ("false", "no", "0")
 TRUE_VALUES = ("true", "yes", "1")
@@ -68,6 +70,10 @@ class VerifyOptions:
     trusted_gpg_keys: Path | None = None
     require_fingerprint: str | None = None
     permit_expired_key: bool = False
+    # None takes the default policy
+    require_key_type: str | None = None
+    require_rsa_bits: str | None = None
+    require_hash: str | None = None
 
 
 @dataclass(frozen=True)
@@ -85,6 +91,7 @@ class DerivedRequirements(NamedTuple):
 
     signatures: "SignatureRequirements"
     gpg_trust: GpgTrust
+    policy: SigningPolicy
     version_types: list[str]
     require_github: bool
     require_gerrit: bool
@@ -338,6 +345,9 @@ def _build_validation_config(
         trusted_gpg_keys=derived.gpg_trust.trusted_gpg_keys,
         require_fingerprints=derived.gpg_trust.require_fingerprints,
         permit_expired_key=options.permit_expired_key,
+        require_key_type=derived.policy.key_types,
+        require_rsa_bits=derived.policy.rsa_bits,
+        require_hash=derived.policy.hashes,
         require_github=derived.require_github,
         require_gerrit=derived.require_gerrit,
         gerrit_server=derived.gerrit_server,
@@ -360,6 +370,12 @@ def build_verify_plan(options: VerifyOptions, credentials_lookup: Any) -> Verify
     gpg_trust = parse_gpg_trust(
         options.trusted_gpg_keys, options.require_fingerprint, options.json_output
     )
+    policy = parse_signing_policy(
+        options.require_key_type,
+        options.require_rsa_bits,
+        options.require_hash,
+        options.json_output,
+    )
     version_types = parse_version_requirements(
         options.require_type, options.skip_version_validation
     )
@@ -381,6 +397,7 @@ def build_verify_plan(options: VerifyOptions, credentials_lookup: Any) -> Verify
     derived = DerivedRequirements(
         signatures=signatures,
         gpg_trust=gpg_trust,
+        policy=policy,
         version_types=version_types,
         require_github=require_github,
         require_gerrit=require_gerrit,

@@ -89,9 +89,12 @@ from .cli_options_tag import (
     VERIFY_REQUIRE_FINGERPRINT,
     VERIFY_REQUIRE_GERRIT,
     VERIFY_REQUIRE_GITHUB,
+    VERIFY_REQUIRE_HASH,
+    VERIFY_REQUIRE_KEY_TYPE,
     VERIFY_REQUIRE_LATEST,
     VERIFY_REQUIRE_OWNER,
     VERIFY_REQUIRE_RECENT,
+    VERIFY_REQUIRE_RSA_BITS,
     VERIFY_REQUIRE_SIGNED,
     VERIFY_REQUIRE_TYPE,
     VERIFY_SKIP_VERSION_VALIDATION,
@@ -296,6 +299,9 @@ def verify(
     trusted_gpg_keys: Path | None = VERIFY_TRUSTED_GPG_KEYS,
     require_fingerprint: str | None = VERIFY_REQUIRE_FINGERPRINT,
     permit_expired_key: bool = VERIFY_PERMIT_EXPIRED_KEY,
+    require_key_type: str = VERIFY_REQUIRE_KEY_TYPE,
+    require_rsa_bits: str = VERIFY_REQUIRE_RSA_BITS,
+    require_hash: str = VERIFY_REQUIRE_HASH,
     require_github: bool = VERIFY_REQUIRE_GITHUB,
     require_gerrit: str | None = VERIFY_REQUIRE_GERRIT,
     owner: str | None = VERIFY_OWNER,
@@ -349,6 +355,9 @@ def verify(
         trusted_gpg_keys=trusted_gpg_keys,
         require_fingerprint=require_fingerprint,
         permit_expired_key=permit_expired_key,
+        require_key_type=require_key_type,
+        require_rsa_bits=require_rsa_bits,
+        require_hash=require_hash,
     )
     asyncio.run(
         run_verify(

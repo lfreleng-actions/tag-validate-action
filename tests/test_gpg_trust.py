@@ -22,11 +22,14 @@ from typer.testing import CliRunner
 from tag_validate.cli import app
 from tag_validate.gpg_trust import (
     GpgTrustError,
+    configured_gpg_program,
+    git_run_directory,
     gpg_executable,
     inspect_key_file,
     parse_fingerprints,
 )
 from tag_validate.models import SignatureInfo, ValidationConfig, ValidationResult
+from tag_validate.signature import SignatureDetector
 from tag_validate.workflow import ValidationWorkflow
 
 pytestmark = pytest.mark.skipif(
@@ -90,7 +93,12 @@ class Signer:
         self.expiry_changes = 0
 
     def new_key(
-        self, email: str, expire: str = "0", at: str = PAST, name: str = "Test"
+        self,
+        email: str,
+        expire: str = "0",
+        at: str = PAST,
+        name: str = "Test",
+        algo: str = "ed25519",
     ) -> str:
         """Create a signing key and return its primary fingerprint.
 
@@ -103,7 +111,7 @@ class Signer:
             f"{at}!",
             "--quick-gen-key",
             f"{name} <{email}>",
-            "ed25519",
+            algo,
             "sign",
             expire,
         )
@@ -114,7 +122,7 @@ class Signer:
             if line.startswith("fpr:")
         )
 
-    def add_subkey(self, primary: str) -> str:
+    def add_subkey(self, primary: str, algo: str = "ed25519") -> str:
         """Add a signing subkey and return its fingerprint."""
         _gpg(
             self.home,
@@ -122,7 +130,7 @@ class Signer:
             f"{PAST}!",
             "--quick-add-key",
             primary,
-            "ed25519",
+            algo,
             "sign",
             "0",
         )
@@ -285,6 +293,129 @@ class TestGpgExecutable:
 
         with pytest.raises(GpgTrustError, match="not found"):
             gpg_executable()
+
+    def test_configured_bare_name_skips_relative_path_entries(
+        self, tmp_path, monkeypatch
+    ):
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        _git(repo, "init", "-q")
+        _git(repo, "config", "gpg.program", "gpg")
+        planted = tmp_path / "bin" / "gpg"
+        planted.parent.mkdir()
+        planted.write_text("#!/bin/sh\nexit 0\n")
+        planted.chmod(0o755)
+        monkeypatch.chdir(tmp_path)
+        real = shutil.which("gpg")
+        git = shutil.which("git")
+        assert real is not None and git is not None
+        monkeypatch.setenv(
+            "PATH",
+            os.pathsep.join(["bin", str(Path(real).parent), str(Path(git).parent)]),
+        )
+
+        assert configured_gpg_program(repo) == os.path.abspath(real)
+
+    def test_configured_bare_name_not_found_is_an_error(self, tmp_path):
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        _git(repo, "init", "-q")
+        _git(repo, "config", "gpg.program", "no-such-gpg-program")
+
+        with pytest.raises(GpgTrustError, match="no-such-gpg-program"):
+            configured_gpg_program(repo)
+
+    def test_configured_relative_path_is_absolute(self, tmp_path, monkeypatch):
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        _git(repo, "init", "-q")
+        _git(repo, "config", "gpg.program", "./gpg-wrapper")
+        monkeypatch.chdir(repo)
+
+        assert configured_gpg_program(Path(".")) == str(repo / "gpg-wrapper")
+
+    def test_run_directory_is_top_level_or_bare_repository(self, tmp_path, monkeypatch):
+        work = tmp_path / "work"
+        (work / "sub").mkdir(parents=True)
+        _git(work, "init", "-q")
+        bare = tmp_path / "bare.git"
+        bare.mkdir()
+        _git(bare, "init", "-q", "--bare")
+        (bare / "refs" / "tags").mkdir(exist_ok=True)
+        # Hosts may set safe.bareRepository=explicit, refusing discovery
+        monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+        monkeypatch.setenv("GIT_CONFIG_KEY_0", "safe.bareRepository")
+        monkeypatch.setenv("GIT_CONFIG_VALUE_0", "all")
+
+        assert git_run_directory(work / "sub") == work
+        assert git_run_directory(bare / "refs" / "tags") == bare / "refs" / "tags"
+
+    def test_unresolved_program_fails_with_permit_missing(self, signer):
+        fpr = signer.new_key("unresolved@example.org")
+        signer.tag("v1.0.0", fpr)
+        _git(signer.repo, "config", "gpg.program", "no-such-gpg-program")
+
+        code, payload = _verify(signer, "v1.0.0", "--permit-missing")
+
+        assert code != 0
+        assert payload["success"] is False
+        assert any("no-such-gpg-program" in error for error in payload["errors"])
+
+    def test_absent_tag_passes_with_permit_missing(self, signer):
+        code, _ = _verify(signer, "v9.9.9", "--permit-missing")
+
+        assert code == 0
+
+    @pytest.mark.skipif(
+        shutil.which("ssh-keygen") is None, reason="ssh-keygen is unavailable"
+    )
+    @pytest.mark.asyncio
+    async def test_ssh_tag_needs_no_openpgp_program(self, signer, tmp_path):
+        # Git verifies an SSH signature without gpg.program, so an
+        # unavailable one must not fail the tag.
+        key = tmp_path / "id_ed25519"
+        subprocess.run(
+            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
+            check=True,
+            capture_output=True,
+        )
+        _git(signer.repo, "config", "gpg.format", "ssh")
+        _git(signer.repo, "config", "user.signingkey", str(key))
+        _git(signer.repo, "tag", "-s", "v1.0.0", "-m", "Release")
+        _git(signer.repo, "config", "gpg.program", "no-such-gpg-program")
+
+        info = await SignatureDetector(signer.repo).detect_signature("v1.0.0")
+
+        assert info.type == "ssh"
+        assert info.signing_key_type == "ed25519"
+
+    @pytest.mark.asyncio
+    async def test_default_program_skips_relative_path_entries(
+        self, signer, default_home, monkeypatch
+    ):
+        # With no gpg.program set, git would find gpg on a relative PATH
+        # entry that the key listing skips; both must run the same gpg.
+        fpr = signer.new_key("default-program@example.org", algo="rsa3072")
+        _gpg(
+            default_home,
+            "--import",
+            stdin=_gpg(signer.home, "--armor", "--export", fpr),
+        )
+        signer.tag("v1.0.0", fpr)
+        marker = signer.repo / "planted-ran"
+        planted = signer.repo / "bin" / "gpg"
+        planted.parent.mkdir()
+        planted.write_text(f'#!/bin/sh\ntouch {marker}\nexec {gpg_executable()} "$@"\n')
+        planted.chmod(0o700)
+        monkeypatch.chdir(signer.repo)
+        monkeypatch.setenv("PATH", os.pathsep.join(["bin", os.environ["PATH"]]))
+
+        info = await SignatureDetector(signer.repo).detect_signature("v1.0.0")
+
+        assert not marker.exists()
+        assert info.type == "gpg"
+        assert info.verified is True
+        assert info.signing_key_bits == 3072
 
 
 class TestKeyFileChecks:
@@ -469,6 +600,9 @@ class TestSuppliedKeys:
             "signer_email",
             "key_id",
             "fingerprint",
+            "signing_key_type",
+            "signing_key_bits",
+            "signing_hash",
         }
 
         monkeypatch.setenv("TAG_VALIDATE_GPG_KEY_DETAILS", "true")
@@ -839,3 +973,253 @@ class TestPinFailsClosed:
 
         assert workflow._check_signature_requirements(info, result) is False
         assert any("pinned key" in e for e in result.errors)
+
+
+class TestSigningFacts:
+    """Key type, RSA size and hash are read from real GnuPG signatures."""
+
+    @pytest.mark.asyncio
+    async def test_rsa_primary_key(self, signer, default_home):
+        fpr = signer.new_key("rsa@example.org", algo="rsa3072")
+        _gpg(
+            default_home,
+            "--import",
+            stdin=_gpg(signer.home, "--armor", "--export", fpr),
+        )
+        signer.tag("v1.0.0", fpr)
+
+        info = await SignatureDetector(signer.repo).detect_signature("v1.0.0")
+
+        assert info.type == "gpg"
+        assert info.signing_key_type == "rsa"
+        assert info.signing_key_bits == 3072
+        assert info.signing_hash in ("sha256", "sha384", "sha512")
+
+    @pytest.mark.asyncio
+    async def test_configured_gpg_program_measures_its_own_keyring(
+        self, signer, tmp_path
+    ):
+        # The wrapper reads a keyring the default home does not hold, so
+        # the size is known only when the listing runs the same program.
+        fpr = signer.new_key("wrapped@example.org", algo="rsa3072")
+        keyring = _new_home(tmp_path / "wrapped-gnupg")
+        _gpg(keyring, "--import", stdin=_gpg(signer.home, "--armor", "--export", fpr))
+        wrapper = tmp_path / "gpg-wrapper"
+        wrapper.write_text(
+            f'#!/bin/sh\nexec {gpg_executable()} --homedir {keyring} "$@"\n'
+        )
+        wrapper.chmod(0o700)
+        _git(signer.repo, "config", "gpg.program", str(wrapper))
+        signer.tag("v1.0.0", fpr)
+
+        try:
+            info = await SignatureDetector(signer.repo).detect_signature("v1.0.0")
+        finally:
+            _kill_agents(keyring)
+
+        assert info.type == "gpg"
+        assert info.signing_key_type == "rsa"
+        assert info.signing_key_bits == 3072
+
+    @pytest.mark.asyncio
+    async def test_relative_gpg_program_in_relative_repo(
+        self, signer, tmp_path, monkeypatch
+    ):
+        # Git runs ./gpg-wrapper from the repository; the listing must run
+        # the same file, not a gpg-wrapper looked up on PATH.
+        fpr = signer.new_key("relative-wrapper@example.org", algo="rsa3072")
+        keyring = _new_home(tmp_path / "wrapped-gnupg")
+        _gpg(keyring, "--import", stdin=_gpg(signer.home, "--armor", "--export", fpr))
+        wrapper = signer.repo / "gpg-wrapper"
+        wrapper.write_text(
+            f'#!/bin/sh\nexec {gpg_executable()} --homedir {keyring} "$@"\n'
+        )
+        wrapper.chmod(0o700)
+        _git(signer.repo, "config", "gpg.program", "./gpg-wrapper")
+        signer.tag("v1.0.0", fpr)
+        monkeypatch.chdir(signer.repo)
+
+        try:
+            info = await SignatureDetector(Path(".")).detect_signature("v1.0.0")
+        finally:
+            _kill_agents(keyring)
+
+        assert info.type == "gpg"
+        assert info.signing_key_type == "rsa"
+        assert info.signing_key_bits == 3072
+
+    @pytest.mark.asyncio
+    async def test_wrapper_relative_keyring_from_outside_repo(
+        self, signer, tmp_path, monkeypatch
+    ):
+        # Git runs the wrapper in the repository, so its ./keyring is the
+        # repository's; the listing must run there too, not in the
+        # caller's directory.
+        fpr = signer.new_key("relative-keyring@example.org", algo="rsa3072")
+        keyring = _new_home(signer.repo / "keyring")
+        _gpg(keyring, "--import", stdin=_gpg(signer.home, "--armor", "--export", fpr))
+        wrapper = tmp_path / "gpg-wrapper"
+        wrapper.write_text(
+            f'#!/bin/sh\nexec {gpg_executable()} --homedir ./keyring "$@"\n'
+        )
+        wrapper.chmod(0o700)
+        _git(signer.repo, "config", "gpg.program", str(wrapper))
+        signer.tag("v1.0.0", fpr)
+        outside = tmp_path / "elsewhere"
+        outside.mkdir()
+        monkeypatch.chdir(outside)
+
+        try:
+            info = await SignatureDetector(signer.repo).detect_signature("v1.0.0")
+        finally:
+            _kill_agents(keyring)
+
+        assert info.type == "gpg"
+        assert info.verified is True
+        assert info.signing_key_type == "rsa"
+        assert info.signing_key_bits == 3072
+
+    def test_relative_gpg_program_from_worktree_subdirectory(
+        self, signer, tmp_path, monkeypatch
+    ):
+        # Git runs ./gpg-wrapper from the work tree's top level, so the
+        # CLI started in a subdirectory must resolve it there too.
+        fpr = signer.new_key("nested-wrapper@example.org", algo="rsa3072")
+        keyring = _new_home(tmp_path / "wrapped-gnupg")
+        _gpg(keyring, "--import", stdin=_gpg(signer.home, "--armor", "--export", fpr))
+        wrapper = signer.repo / "gpg-wrapper"
+        wrapper.write_text(
+            f'#!/bin/sh\nexec {gpg_executable()} --homedir {keyring} "$@"\n'
+        )
+        wrapper.chmod(0o700)
+        _git(signer.repo, "config", "gpg.program", "./gpg-wrapper")
+        signer.tag("v1.0.0", fpr)
+        nested = signer.repo / "sub" / "deep"
+        nested.mkdir(parents=True)
+        monkeypatch.chdir(nested)
+
+        try:
+            result = runner.invoke(
+                app,
+                [
+                    "verify",
+                    "v1.0.0",
+                    "--path",
+                    ".",
+                    "--json",
+                    "--require-signed",
+                    "gpg",
+                    "--require-key-type",
+                    "any",
+                    "--require-rsa-bits",
+                    "0",
+                    "--require-hash",
+                    "any",
+                ],
+            )
+        finally:
+            _kill_agents(keyring)
+
+        output = json.loads(result.stdout)
+        assert result.exit_code == 0, output
+        assert output["signature_type"] == "gpg"
+
+    @pytest.mark.asyncio
+    async def test_wrapper_relative_keyring_from_worktree_subdirectory(
+        self, signer, tmp_path, monkeypatch
+    ):
+        # The wrapper's ./keyring is at the top level, where git runs it.
+        fpr = signer.new_key("nested-keyring@example.org", algo="rsa3072")
+        keyring = _new_home(signer.repo / "keyring")
+        _gpg(keyring, "--import", stdin=_gpg(signer.home, "--armor", "--export", fpr))
+        wrapper = tmp_path / "gpg-wrapper"
+        wrapper.write_text(
+            f'#!/bin/sh\nexec {gpg_executable()} --homedir ./keyring "$@"\n'
+        )
+        wrapper.chmod(0o700)
+        _git(signer.repo, "config", "gpg.program", str(wrapper))
+        signer.tag("v1.0.0", fpr)
+        nested = signer.repo / "sub"
+        nested.mkdir()
+        monkeypatch.chdir(nested)
+
+        try:
+            info = await SignatureDetector(Path(".")).detect_signature("v1.0.0")
+        finally:
+            _kill_agents(keyring)
+
+        assert info.type == "gpg"
+        assert info.verified is True
+        assert info.signing_key_bits == 3072
+
+    @pytest.mark.asyncio
+    async def test_relative_gnupghome_names_one_keyring(
+        self, signer, default_home, tmp_path, monkeypatch
+    ):
+        fpr = signer.new_key("relative@example.org", algo="rsa3072")
+        _gpg(
+            default_home,
+            "--import",
+            stdin=_gpg(signer.home, "--armor", "--export", fpr),
+        )
+        signer.tag("v1.0.0", fpr)
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("GNUPGHOME", default_home.name)
+
+        info = await SignatureDetector(signer.repo).detect_signature("v1.0.0")
+
+        assert info.type == "gpg"
+        assert info.signing_key_bits == 3072
+
+    @pytest.mark.asyncio
+    async def test_ecdsa_subkey_from_supplied_keys(self, signer, tmp_path):
+        fpr = signer.new_key("ec@example.org", algo="rsa3072")
+        subkey = signer.add_subkey(fpr, algo="nistp384")
+        keys = signer.export(tmp_path / "keys.asc", fpr)
+        signer.tag("v1.0.0", subkey)
+
+        info = await SignatureDetector(signer.repo).detect_signature(
+            "v1.0.0", trusted_gpg_keys=keys
+        )
+
+        assert info.type == "gpg"
+        assert info.signing_key_type == "ecdsa-p384"
+        assert info.signing_key_bits is None
+
+    @pytest.mark.asyncio
+    async def test_unverifiable_signature_reports_algorithm_only(self, signer):
+        fpr = signer.new_key("missing@example.org", algo="rsa3072")
+        signer.tag("v1.0.0", fpr)
+
+        info = await SignatureDetector(signer.repo).detect_signature("v1.0.0")
+
+        assert info.type == "gpg-unverifiable"
+        assert info.signing_key_type == "rsa"
+        assert info.signing_key_bits is None
+
+    def test_cli_enforces_default_policy(self, signer, default_home):
+        fpr = signer.new_key("policy@example.org")
+        _gpg(
+            default_home,
+            "--import",
+            stdin=_gpg(signer.home, "--armor", "--export", fpr),
+        )
+        signer.tag("v1.0.0", fpr)
+
+        refused, output = _verify(signer, "v1.0.0", "--require-signed", "gpg")
+        accepted, _ = _verify(
+            signer,
+            "v1.0.0",
+            "--require-signed",
+            "gpg",
+            "--require-key-type",
+            "ANY",
+            "--require-hash",
+            "any",
+        )
+
+        assert refused == 1
+        assert any("require_key_type" in e for e in output["errors"])
+        assert output["signature_details"]["signing_key_type"] == "ed25519"
+        assert output["signature_details"]["signing_key_bits"] is None
+        assert accepted == 0
