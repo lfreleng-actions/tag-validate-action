@@ -104,6 +104,12 @@ def _signature_rows(signature_info: SignatureInfo) -> list[str]:
         )
     if signature_info.key_source:
         rows.append(f"| **Key Source** | `{signature_info.key_source}` |")
+    if signature_info.signing_key_type:
+        rows.append(f"| **Signing Key Type** | `{signature_info.signing_key_type}` |")
+    if signature_info.signing_key_bits:
+        rows.append(f"| **Signing Key Bits** | `{signature_info.signing_key_bits}` |")
+    if signature_info.signing_hash:
+        rows.append(f"| **Signature Hash** | `{signature_info.signing_hash}` |")
     if signature_info.key_expired:
         rows.append(
             f"| **⚠️ Expired Key** | `{signature_info.primary_fingerprint}` "

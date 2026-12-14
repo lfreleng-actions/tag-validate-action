@@ -55,6 +55,9 @@ def _signature_details(result: Any, gpg_key_details: bool) -> dict[str, Any]:
         "signer_email": result.signature_info.signer_email,
         "key_id": result.signature_info.key_id,
         "fingerprint": result.signature_info.fingerprint,
+        "signing_key_type": result.signature_info.signing_key_type,
+        "signing_key_bits": result.signature_info.signing_key_bits,
+        "signing_hash": result.signature_info.signing_hash,
     }
     if gpg_key_details:
         details["primary_fingerprint"] = result.signature_info.primary_fingerprint
