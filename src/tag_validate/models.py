@@ -108,6 +108,19 @@ class SignatureInfo(BaseModel):
     key_expiry: str | None = Field(
         default=None, description="When the signing key expired (ISO 8601 UTC)"
     )
+    signing_key_type: str | None = Field(
+        default=None,
+        description=(
+            "Signing key type, e.g. rsa, ecdsa-p384 or ed25519; the bare "
+            "algorithm (ecdsa, eddsa) when the curve is unknown"
+        ),
+    )
+    signing_key_bits: int | None = Field(
+        default=None, description="RSA modulus size of the signing key, in bits"
+    )
+    signing_hash: str | None = Field(
+        default=None, description="Hash algorithm of the signature, e.g. sha512"
+    )
 
 
 class ValidationConfig(BaseModel):

@@ -6,8 +6,9 @@
 Targets and their contracts, from the docstrings:
 
 - ``fingerprint_from_ssh_signature(armoured)`` returns the fingerprint
-  "as ``"SHA256:..."``, or None when no complete, well-formed signature
-  block is present". OpenSSH's SHA256 fingerprint "is the
+  "as ``"SHA256:..."``, or None unless the last signature block whose
+  header starts a line is a complete, well-formed SSH signature block".
+  OpenSSH's SHA256 fingerprint "is the
   base64-encoded SHA256 digest of the wire-format public key, with
   padding stripped". The harness plants a public key and requires that
   exact fingerprint back, computed with hashlib.
@@ -61,6 +62,12 @@ from tag_validate.tag_operations import (  # noqa: E402
 _OPS = TagOperations()
 _HEADER = "-----BEGIN SSH SIGNATURE-----"
 _FOOTER = "-----END SSH SIGNATURE-----"
+_SIGNATURE_HEADERS = (
+    "-----BEGIN PGP SIGNATURE-----",
+    "-----BEGIN PGP MESSAGE-----",
+    "-----BEGIN SIGNED MESSAGE-----",
+    _HEADER,
+)
 _B64_CHARS = frozenset(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 )
@@ -108,7 +115,13 @@ def plant_signature(flags: int, payload: bytes, text: str) -> tuple[str, str | N
     if (lead + body).find(_HEADER) != len(lead):
         lead = ""
     armoured = f"{lead}{body}\n{text[40:80]}"
-    if not key or flags & FLAG_TRUNCATE_KEY:
+    header_start = len(lead)
+    starts_line = header_start == 0 or armoured[header_start - 1] == "\n"
+    has_later_signature = any(
+        line.startswith(_SIGNATURE_HEADERS)
+        for line in armoured[header_start + len(_HEADER) :].split("\n")
+    )
+    if not key or flags & FLAG_TRUNCATE_KEY or not starts_line or has_later_signature:
         return armoured, None
     digest = base64.b64encode(hashlib.sha256(key).digest()).decode("ascii")
     return armoured, "SHA256:" + digest.rstrip("=")
@@ -262,6 +275,8 @@ SEEDS: tuple[bytes, ...] = (
     b"\x00x\n" + _HEADER.encode() + b"\nU1NIU0lH\n" + _FOOTER.encode(),
     b"\x00" + _HEADER.encode() + b"\n\xd9\xa2\n" + _FOOTER.encode(),
     b"\x00" + bytes(range(1, 128)) * 4,
+    b"\x00lead\n",
+    b"\x00lead",
 )
 
 
