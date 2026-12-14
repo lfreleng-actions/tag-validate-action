@@ -54,6 +54,7 @@ _SIGNATURE_HEADERS = (
     "-----BEGIN SIGNED MESSAGE-----",
     "-----BEGIN SSH SIGNATURE-----",
 )
+_OPENPGP_HEADERS = _SIGNATURE_HEADERS[:2]
 
 
 # Wire format of an armoured SSH signature, per OpenSSH's PROTOCOL.sshsig:
@@ -115,6 +116,15 @@ def _signature_start(text: str) -> int:
             start = offset
         offset += len(line) + 1
     return start
+
+
+def verifies_openpgp(tag_object: str) -> bool:
+    """Return whether the signature Git verifies in a tag is OpenPGP.
+
+    Only then does ``git verify-tag`` run ``gpg.program``.
+    """
+    start = _signature_start(tag_object)
+    return start != -1 and tag_object.startswith(_OPENPGP_HEADERS, start)
 
 
 def fingerprint_from_ssh_signature(armoured: str, plain: bool = False) -> str | None:
