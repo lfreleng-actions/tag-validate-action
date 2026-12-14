@@ -147,6 +147,27 @@ class ValidationConfig(BaseModel):
         description="Specific signature types allowed (gpg, ssh, gpg-unverifiable, unsigned)",
     )
 
+    # Signing-key policy; None or 0 switches a check off
+    require_cnsa_compliance: bool = Field(
+        default=False, description="Apply the CNSA signing-key preset"
+    )
+    require_key_type: list[str] | None = Field(
+        default=None,
+        description="Signing-key types accepted when a signature is required",
+    )
+    require_rsa_bits: int = Field(
+        default=0,
+        ge=0,
+        description="Smallest RSA modulus accepted, in bits",
+    )
+    require_hash: list[str] | None = Field(
+        default=None,
+        description="Signature hashes accepted when a signature is required",
+    )
+    require_key_type_from_preset: bool = Field(default=False, exclude=True)
+    require_rsa_bits_from_preset: bool = Field(default=False, exclude=True)
+    require_hash_from_preset: bool = Field(default=False, exclude=True)
+
     # GPG key trust
     trusted_gpg_keys: str | None = Field(
         default=None,

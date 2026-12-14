@@ -1121,6 +1121,12 @@ class TestSigningFacts:
                     "--json",
                     "--require-signed",
                     "gpg",
+                    "--require-key-type",
+                    "any",
+                    "--require-rsa-bits",
+                    "0",
+                    "--require-hash",
+                    "any",
                 ],
             )
         finally:
@@ -1202,3 +1208,37 @@ class TestSigningFacts:
         assert info.type == "gpg-unverifiable"
         assert info.signing_key_type == "rsa"
         assert info.signing_key_bits is None
+
+    def test_cli_enforces_opt_in_cnsa_policy(self, signer, default_home):
+        fpr = signer.new_key("policy@example.org")
+        _gpg(
+            default_home,
+            "--import",
+            stdin=_gpg(signer.home, "--armor", "--export", fpr),
+        )
+        signer.tag("v1.0.0", fpr)
+
+        unchanged, _ = _verify(signer, "v1.0.0", "--require-signed", "gpg")
+        refused, output = _verify(
+            signer,
+            "v1.0.0",
+            "--require-signed",
+            "gpg",
+            "--require-cnsa-compliance",
+            "true",
+        )
+        accepted, _ = _verify(
+            signer,
+            "v1.0.0",
+            "--require-signed",
+            "gpg",
+            "--require-key-type",
+            "ANY",
+            "--require-hash",
+            "any",
+        )
+
+        assert unchanged == 0
+        assert refused == 1
+        assert any("require_key_type" in e for e in output["errors"])
+        assert accepted == 0
