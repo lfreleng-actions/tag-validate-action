@@ -16,10 +16,20 @@ from pathlib import Path
 
 from dependamerge.git_ops import run_git
 
-from .gpg_trust import gpg_executable, temporary_keyring
+from .gpg_trust import (
+    configured_gpg_program,
+    git_run_directory,
+    gpg_executable,
+    temporary_keyring,
+)
 from .models import SignatureInfo
 from .signature_gpg import GpgSignatureMixin
-from .signature_ssh import SshSignatureMixin, fingerprint_from_ssh_signature
+from .signature_ssh import (
+    SshSignatureMixin,
+    fingerprint_from_ssh_signature,
+    verifies_openpgp,
+)
+from .signing_facts_gpg import gpg_signing_facts
 
 __all__ = [
     "SignatureDetectionError",
@@ -163,17 +173,31 @@ class SignatureDetector(GpgSignatureMixin, SshSignatureMixin):
     ) -> SignatureInfo:
         """Run git verify-tag against a GnuPG home and parse the result."""
         command = ["git"]
+        run_dir = git_run_directory(self.repo_path)
         if gnupg_home is not None or permit_expired_key:
             # A configured gpg.program wrapper could read another keyring,
             # so supplied-key runs verify with the gpg that imported them,
             # and expired-key runs with the gpg that reads key expiry.
-            gpg = gpg_executable()
+            gpg: str | None = gpg_executable()
+            home = gnupg_home
+        else:
+            # Keyring runs keep the caller's gpg.program, or else the gpg on
+            # an absolute PATH entry, resolved to one absolute path that git
+            # and the key listing both run, against the same absolute home.
+            # Git runs it for an OpenPGP signature alone, so SSH-signed and
+            # unsigned tags need no GnuPG.
+            gpg = None
+            home = self._default_home()
+            tag_object = await self._read_tag_object(tag_name)
+            if tag_object is not None and verifies_openpgp(tag_object):
+                gpg = configured_gpg_program(run_dir) or gpg_executable()
+        if gpg is not None:
             command += ["-c", f"gpg.program={gpg}", "-c", f"gpg.openpgp.program={gpg}"]
         result = run_git(
             [*command, "verify-tag", "--raw", tag_name],
             cwd=self.repo_path,
             check=False,  # Don't raise on non-zero exit (unsigned tags)
-            env_overrides=({"GNUPGHOME": str(gnupg_home)} if gnupg_home else None),
+            env_overrides=({"GNUPGHOME": str(home)} if home else None),
         )
 
         # Git writes signature info to stderr
@@ -205,8 +229,11 @@ class SignatureDetector(GpgSignatureMixin, SshSignatureMixin):
             tag_name, verify_output, gnupg_home, permit_expired_key
         )
         if gpg_info is not None:
+            # Read while the home that verified the signature still exists,
+            # running gpg where git ran it
+            facts = gpg_signing_facts(verify_output, home, gpg, run_dir)
             sourced: SignatureInfo = gpg_info.model_copy(
-                update={"key_source": key_source}
+                update={"key_source": key_source, **facts.as_update()}
             )
             return sourced
 

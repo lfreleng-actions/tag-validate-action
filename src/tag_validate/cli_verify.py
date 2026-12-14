@@ -209,10 +209,13 @@ async def run_verify(
             workflow, options, plan, normalized_location, resolved_owner
         )
 
-        # Check if result failed due to missing tag and permit_missing is enabled
+        # A tag that was fetched exists, so a later error that happens to
+        # read like a missing tag (an unresolved gpg.program, say) must
+        # still fail under --permit-missing.
         if (
             options.permit_missing
             and not result.is_valid
+            and result.tag_info is None
             and is_tag_not_found_error(" ".join(result.errors))
         ):
             _emit_missing_tag_result(
