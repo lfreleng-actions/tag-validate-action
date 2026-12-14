@@ -69,8 +69,10 @@ inputs:
     description: >-
       Signing-key types accepted when require_signed demands a signature
       (comma-separated): rsa, dsa, ecdsa-p256, ecdsa-p384, ecdsa-p521,
-      ed25519, ed448, mldsa-44, mldsa-65, mldsa-87. 'any' disables the
-      check. A key whose type or curve cannot be determined fails.
+      ed25519, ed448, mldsa-44, mldsa-65, mldsa-87. ML-DSA names are
+      reserved and accepted with a warning, but match no signature yet.
+      'any' disables the check. A key whose type or curve cannot be
+      determined fails.
     required: false
     default: ''
   require_rsa_bits:
@@ -89,8 +91,9 @@ inputs:
     default: ''
   require_cnsa_compliance:
     description: >-
-      Apply the CNSA signing-key preset to requirements not set
-      individually. Accepts 'true' or 'false'.
+      Apply the CNSA 1.0 interim signing-key preset to requirements not set
+      individually. Only verified signatures pass an active policy.
+      Accepts 'true' or 'false'.
     required: false
     default: 'false'
   require_github:

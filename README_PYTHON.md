@@ -197,7 +197,19 @@ tag-validate verify <tag-location> [OPTIONS]
 - `--permit-expired-key` - Count a good GPG signature made before its key
   expired as verified (revoked keys and later signatures still fail). Verifies
   with the `gpg` on `PATH`, ignoring `gpg.program`
+- `--require-cnsa-compliance true|false` - Apply the CNSA signing-key preset
+  to individual checks left unset (default: `false`)
 - `--skip-version-validation` - Skip version format validation (only check signature)
+- `--require-key-type TYPE[,TYPE...]` - Signing-key types accepted when
+  `--require-signed` demands a signature; blank leaves the check unset and
+  `any` disables it. The reserved ML-DSA names are accepted with a warning
+  but match no signature until ML-DSA key extraction is supported
+- `--require-rsa-bits BITS` - Smallest RSA modulus accepted, in bits
+  (blank leaves the check unset; `0` disables)
+- `--require-hash HASH[,HASH...]` - Signature hashes accepted; blank leaves
+  the check unset and `any` disables it. A key size, curve or hash a check
+  needs but cannot read fails the tag; see the action README's
+  signing-key policy
 - `--require-github` - Verify signing key is registered to a GitHub account.
   A GPG signature whose key the runner lacks is verified against the
   matching key registered to the account, unless `--trusted-gpg-keys` is set
@@ -210,6 +222,32 @@ tag-validate verify <tag-location> [OPTIONS]
 - `--reject-development` - Reject development versions (alpha, beta, rc)
 - `--repo-path PATH` - Path to Git repository (default: current directory)
 - `--json` - Output results as JSON
+
+### Signing-key policy
+
+The optional `--require-cnsa-compliance true` preset checks the CNSA 1.0
+interim suite; individual inputs override the matching preset check, and
+`any` or `0` disables it. With the flag off, only explicitly supplied
+individual checks apply.
+
+| Suite              | Signatures                      | Hash             |
+| ------------------ | ------------------------------- | ---------------- |
+| CNSA 2.0 (target)  | ML-DSA-87                       | SHA-384, SHA-512 |
+| CNSA 1.0 (interim) | RSA >= 3072 bits, ECDSA P-384   | SHA-384          |
+
+The preset accepts RSA, ECDSA P-384 and P-521, RSA keys of at least 3072
+bits, and SHA-384 or SHA-512. ML-DSA key extraction is not supported yet;
+`mldsa-44`, `mldsa-65` and `mldsa-87` are reserved; listing one is accepted
+with a warning but matches no signature.
+A Secure Enclave key (for example, Secretive) is ECDSA P-256 and fails the
+preset.
+
+When a check is active, the signature must be verified to pass the policy.
+SSH requires an allowed-signers file (for example, a committed
+`.ssh-allowed-signers`, `gpg.ssh.allowedSignersFile` or
+`~/.ssh/allowed_signers`); GPG requires the signer's public key (for example,
+`--trusted-gpg-keys`). Facts from unverified signatures are still reported,
+but represent claims rather than confirmed facts.
 
 **Examples:**
 
@@ -457,8 +495,11 @@ primary key behind the signature), `key_source` (`supplied`, `keyring`,
 or `github` when `--require-github` verified the tag against the signer's
 key on GitHub) and `key_expired` (`true` when `--permit-expired-key`
 admitted an expired key). Set `TAG_VALIDATE_GPG_KEY_DETAILS=true` to
-report them without those options, as the action does; otherwise the JSON
-keeps its earlier shape.
+report them without those options, as the action does.
+
+`signature_details` always carries `signing_key_type` (such as `rsa` or
+`ecdsa-p384`), `signing_key_bits` (the RSA modulus size) and
+`signing_hash` (such as `sha512`), each `null` when unknown.
 
 ## Programmatic Usage
 
@@ -618,6 +659,8 @@ config = ValidationConfig(
     # Signature requirements
     require_signed=True,  # Require tag to be signed
     require_unsigned=False,  # Require tag to be unsigned
+    # Signing-key policy is off unless enabled or individually configured
+    require_cnsa_compliance=True,
     # GitHub verification
     require_github=True,  # Verify key on GitHub
     # Version filtering
