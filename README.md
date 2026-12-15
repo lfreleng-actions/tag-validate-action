@@ -107,7 +107,7 @@ jobs:
 | tag_location            | False    | ''      | Path to tag: remote (ORG/REPO/TAG) or local (PATH/TO/REPO/TAG)                                                         |
 | tag_string              | False    | ''      | Tag string to check (version format, signature check skipped)                                                          |
 | require_type            | False    | ''      | Required tag type: `semver`, `calver`, `both`, `none` (comma-separated)                                                |
-| require_signed          | False    | ''      | Signature type: `gpg`, `ssh`, `gpg-unverifiable`, `unsigned`                                                           |
+| require_signed          | False    | ''      | Verified GPG/SSH required; SSH needs signers or GitHub                                                                 |
 | trusted_gpg_keys        | False    | ''      | ASCII-armoured public GPG key(s); GPG verification uses these keys and no others                                       |
 | require_fingerprint     | False    | ''      | Primary key fingerprint(s) a verified GPG signature must come from (comma or space separated)                          |
 | permit_expired_key      | False    | false   | Accept a good GPG signature made before its key expired                                                                |
@@ -115,9 +115,9 @@ jobs:
 | require_key_type        | False    | ''      | Signing-key types accepted when a signature is required; `any` disables                                                |
 | require_rsa_bits        | False    | ''      | Smallest RSA modulus accepted, in bits; `0` disables                                                                   |
 | require_hash            | False    | ''      | Signature hashes accepted when a signature is required; `any` disables                                                 |
-| require_github          | False    | false   | Requires that signing key is registered to a GitHub account                                                            |
+| require_github          | False    | false   | Require a GitHub-registered verified key (SSH supported)                                                               |
 | require_gerrit          | False    | false   | Requires that signing key is registered to a Gerrit account (true for auto-discovery, or server hostname)              |
-| require_owner           | False    | ''      | GitHub/Gerrit username(s)/email(s) that must own signing key                                                           |
+| require_owner           | False    | ''      | GitHub/Gerrit owner(s) of the verified signing key                                                                     |
 | reject_development      | False    | false   | Reject development/pre-release tags (alpha, beta, rc, dev, etc.)                                                       |
 | enforce_increment       | False    | false   | Require tag to be strictly greater than the highest existing tag in the repository                                     |
 | require_branch          | False    | ''      | Require tag commit reachable from a branch (name, or `true` to auto-detect the default branch)                         |
@@ -219,6 +219,13 @@ Controls cryptographic signature types. Accepts comma-separated values.
 - `require_signed: gpg,ssh` - Accepts either verified GPG or SSH signature
 - `require_signed: unsigned` - Requires no signature
 
+An SSH signature must be verified to meet `require_signed: ssh` or
+`require_signed: true`. Without `require_github`, configure an SSH
+allowed-signers file, for example by committing `.ssh-allowed-signers` or
+setting Git's `gpg.ssh.allowedSignersFile` (or `~/.ssh/allowed_signers`).
+With `require_github`, the action can instead verify the signature against the
+tagger's registered GitHub SSH signing key.
+
 **Note:** Input is case-insensitive. The action skips signature checking when
 using `tag_string` mode.
 
@@ -308,7 +315,8 @@ reported in the outputs and JSON.
 When a policy check is active, the signature must be verified to pass.
 SSH signatures need an allowed-signers file, such as a committed
 `.ssh-allowed-signers`, `gpg.ssh.allowedSignersFile` or
-`~/.ssh/allowed_signers`. GPG signatures need the signer's public key in the
+`~/.ssh/allowed_signers`, or `require_github` to verify against the account's
+registered SSH signing key. GPG signatures need the signer's public key in the
 keyring (for example, through `trusted_gpg_keys`). Facts from an unverified
 signature are still reported, but represent the signature's claims, not
 confirmed facts.
@@ -356,8 +364,9 @@ report the facts.
 
 #### `require_github`
 
-When set to `true`, requires that the signing key is registered to a GitHub account.
-This verifies that the key used to sign the tag is associated with any GitHub user.
+When set to `true`, requires a verified signing key registered to a GitHub
+account. This verifies that the key used to sign the tag is associated with a
+GitHub user.
 
 **Requires:** A GitHub token must be provided via the `token` input.
 
@@ -404,15 +413,26 @@ Such a tag now fails unless its key is registered to the resolved account.
 A tagger whose email maps to no GitHub account fails too, as for SSH; name
 the account with `require_owner` instead.
 
+**SSH signatures the runner cannot verify:** When Git has no matching
+allowed-signers entry, the action looks up the embedded key in the resolved
+account's GitHub SSH signing keys and verifies the tag against that key alone.
+An authentication SSH key does not count as a signing key. The check fails
+if no account resolves, the key is not registered for signing, or the
+signature does not verify. This also applies to `require_owner`, which implies
+`require_github`.
+
 #### `require_owner`
 
 Specifies one or more GitHub usernames or email addresses that must own the
-signing key.
+verified signing key.
 Accepts comma or space-separated values.
 
 When specified, the action verifies that the key used to sign the tag is
 registered to
 one of the provided GitHub accounts or email addresses.
+For an SSH signature that Git cannot verify locally, it checks the key against
+the owners' GitHub SSH signing keys and verifies the tag against the matching
+key. Validation fails if the key or signature cannot be verified.
 
 **Requires:** A GitHub token must be provided via the `token` input.
 
@@ -1143,7 +1163,8 @@ extraction is supported.
 
 An active policy requires a verified signature. SSH requires an allowed-signers
 file (for example, a committed `.ssh-allowed-signers`,
-`gpg.ssh.allowedSignersFile` or `~/.ssh/allowed_signers`); GPG requires the
+`gpg.ssh.allowedSignersFile` or `~/.ssh/allowed_signers`), or `require_github`
+to verify against the account's registered SSH signing key; GPG requires the
 signer's public key, such as through `trusted_gpg_keys`. Facts are still
 reported for unverified signatures, but they are the signature's own claims,
 not confirmed facts.
@@ -1155,7 +1176,7 @@ not confirmed facts.
 | ----------------- | ----------------- | ------------------------------------------------------------------------------- |
 | 0                 | gpg               | GPG signature verified (GOODSIG or VALIDSIG detected)                           |
 | non-zero          | gpg-unverifiable  | GPG signature present but unverifiable (ERRSIG - missing key)                   |
-| 0                 | ssh               | SSH signature verified (pattern match in `git verify-tag` output or tag object) |
+| 0                 | ssh               | SSH signature verified (matched principal and successful git verify-tag exit)   |
 | non-zero          | invalid           | GPG signature present but verification failed (BADSIG - corrupted or tampered)  |
 | non-zero          | lightweight       | Lightweight tag (no tag object; not signable)                                   |
 | non-zero          | unsigned          | Annotated tag object present but no GPG/SSH signature markers detected          |
@@ -1247,12 +1268,14 @@ For remote tag validation, the action can use authenticated or anonymous API cal
 | require_signed | signing_type       | Result           |
 | -------------- | ------------------ | ---------------- |
 | `ambivalent`   | any                | ✅ Pass (always) |
-| `true`         | `ssh`/`gpg`        | ✅ Pass          |
+| `true`         | verified `ssh`/`gpg` | ✅ Pass          |
+| `true`         | unverified `ssh`   | ❌ Fail          |
 | `true`         | `gpg-unverifiable` | ❌ Fail          |
 | `true`         | `unsigned`         | ❌ Fail          |
 | `true`         | `lightweight`      | ❌ Fail          |
 | `true`         | `invalid`          | ❌ Fail          |
-| `ssh`          | `ssh`              | ✅ Pass          |
+| `ssh`          | verified `ssh`     | ✅ Pass          |
+| `ssh`          | unverified `ssh`   | ❌ Fail          |
 | `ssh`          | `gpg`              | ❌ Fail          |
 | `ssh`          | `gpg-unverifiable` | ❌ Fail          |
 | `ssh`          | `unsigned`         | ❌ Fail          |
