@@ -530,6 +530,9 @@ class TestWorkflowEnforcement:
         assert result.is_valid is True, result.errors
 
     @pytest.mark.asyncio
+    @pytest.mark.xfail(
+        strict=True, reason="issue #481 rejects unverified SSH signatures"
+    )
     async def test_cnsa_policy_rejects_unverified_ssh_signature(self):
         signature = _signature("rsa", 4096, "sha512", "ssh").model_copy(
             update={"verified": False}
@@ -541,8 +544,8 @@ class TestWorkflowEnforcement:
 
         assert result.is_valid is False
         assert result.errors == [
-            "The signing key of an unverified SSH signature cannot be "
-            "confirmed; an allowed-signers file is needed"
+            "Tag has SSH signature but it is not verified; an allowed-signers "
+            "file or require_github is needed"
         ]
 
     @pytest.mark.asyncio

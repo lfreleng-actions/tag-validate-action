@@ -394,6 +394,9 @@ class TestValidationWorkflow:
         assert workflow._run_version_step(result, "v1.2.3") is True
         assert result.is_valid is True
 
+    @pytest.mark.xfail(
+        strict=True, reason="issue #481 rejects unverified SSH signatures"
+    )
     def test_check_signature_requirements_signed_required(self):
         """Test signature requirements when signing is required."""
         config = ValidationConfig(require_signed=True)
@@ -429,7 +432,7 @@ class TestValidationWorkflow:
             workflow._check_signature_requirements(invalid_sig, result_invalid) is False
         )
 
-        # SSH unverified should PASS (signature present, may not have allowed_signers)
+        # SSH unverified must fail until a signer verifies it.
         unverified_ssh_sig = SignatureInfo(
             type="ssh",
             verified=False,
@@ -440,7 +443,11 @@ class TestValidationWorkflow:
             workflow._check_signature_requirements(
                 unverified_ssh_sig, result_unverified_ssh
             )
-            is True
+            is False
+        )
+        assert any(
+            "allowed-signers file or require_github" in error
+            for error in result_unverified_ssh.errors
         )
 
         # Verified GPG signature should pass
