@@ -714,6 +714,7 @@ class TestSshSigningFacts:
         verify = Mock(spec=CompletedProcess)
         verify.stderr = "error: gpg.ssh.allowedSignersFile needs to be configured"
         verify.stdout = ""
+        verify.returncode = 1
         tag_object = Mock(spec=CompletedProcess)
         tag_object.stdout = "tag v1.0.0\n\n" + _armour(
             _public_key_blob("test_ecdsa_384.pub")
@@ -748,6 +749,7 @@ class TestSshSigningFacts:
             f"SHA256:{fingerprint}"
         )
         verify.stdout = ""
+        verify.returncode = 0
         tag_object = Mock(spec=CompletedProcess)
         tag_object.stdout = "tag v1.0.0\n\n" + _armour(
             _public_key_blob("test_ecdsa_384.pub")

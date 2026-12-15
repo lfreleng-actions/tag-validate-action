@@ -223,7 +223,9 @@ class SignatureDetector(GpgSignatureMixin, SshSignatureMixin):
         ):
             logger.debug("SSH signature detected but allowedSignersFile not configured")
             # Still try to parse SSH signature from tag object
-            return await self._parse_ssh_signature(tag_name, verify_output)
+            return await self._parse_ssh_signature(
+                tag_name, verify_output, result.returncode
+            )
 
         gpg_info = await self._parse_gpg_output(
             tag_name, verify_output, gnupg_home, permit_expired_key
@@ -237,13 +239,17 @@ class SignatureDetector(GpgSignatureMixin, SshSignatureMixin):
             )
             return sourced
 
+        tag_object = await self._read_tag_object(tag_name) if not gpg_reported else None
         if not gpg_reported and (
             self.SSH_SIG_HEADER in verify_output
             or "ssh signature" in verify_output.lower()
             or 'Good "git" signature' in verify_output
+            or (tag_object is not None and self.SSH_SIG_HEADER in tag_object)
         ):
             # SSH signature
-            return await self._parse_ssh_signature(tag_name, verify_output)
+            return await self._parse_ssh_signature(
+                tag_name, verify_output, result.returncode
+            )
 
         # Unknown signature type
         logger.warning(f"Unknown signature type for tag {tag_name}")
@@ -316,6 +322,10 @@ class SignatureDetector(GpgSignatureMixin, SshSignatureMixin):
             or 'Good "git" signature' in output
         ):
             parsed["signature_type"] = "ssh"
+            parsed["is_valid"] = bool(
+                self.SSH_KEY_PATTERN.search(output)
+                and "No principal matched." not in output
+            )
         elif "no signature found" in output.lower():
             parsed["signature_type"] = "unsigned"
 

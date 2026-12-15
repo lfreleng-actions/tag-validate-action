@@ -49,7 +49,7 @@ jobs:
 | `tag_location`            | `ORG/REPO/TAG`                              | `''`         | Remote tag path                   |
 | `tag_string`              | Any string                                  | `''`         | Tag string to check               |
 | `require_type`            | `semver`, `calver`, `none`                  | `none`       | Required format                   |
-| `require_signed`          | `true`, `ssh`, `gpg`, `false`, `ambivalent` | `ambivalent` | Signature rule                    |
+| `require_signed`          | `true`, `ssh`, `gpg`, `false`, `ambivalent` | `ambivalent` | SSH/GPG must verify               |
 | `require_cnsa_compliance` | `true`, `false`                             | `false`      | Apply CNSA preset to unset checks |
 | `require_key_type`        | Key types, or `any`                         | `''`         | Signing-key types accepted        |
 | `require_rsa_bits`        | Bits, or `0`                                | `''`         | Smallest RSA key accepted         |
@@ -173,10 +173,12 @@ require_type: none   + tag_type: any     = ✅ Pass
 ```text
 require_signed: ambivalent + any signature    = ✅ Pass
 require_signed: true       + unsigned         = ❌ Fail
-require_signed: true       + ssh/gpg          = ✅ Pass
-require_signed: ssh        + ssh              = ✅ Pass
+require_signed: true       + verified ssh/gpg = ✅ Pass
+require_signed: true       + unverified ssh   = ❌ Fail
+require_signed: ssh        + verified ssh     = ✅ Pass
+require_signed: ssh        + unverified ssh   = ❌ Fail
 require_signed: ssh        + gpg/unsigned     = ❌ Fail
-require_signed: gpg        + gpg              = ✅ Pass
+require_signed: gpg        + verified gpg     = ✅ Pass
 require_signed: gpg        + ssh/unsigned     = ❌ Fail
 require_signed: false      + unsigned         = ✅ Pass
 require_signed: false      + ssh/gpg          = ❌ Fail
@@ -209,7 +211,8 @@ empty or `unsigned`, though signing-key facts are still reported.
 
 An active policy requires a verified signature. SSH needs an allowed-signers
 file (`.ssh-allowed-signers`, `gpg.ssh.allowedSignersFile` or
-`~/.ssh/allowed_signers`); GPG needs the signer's public key (for example,
+`~/.ssh/allowed_signers`), or `require_github` to verify against the account's
+GitHub SSH signing keys; GPG needs the signer's public key (for example,
 `trusted_gpg_keys`). Facts from an unverified signature are its claims, not
 confirmed facts.
 

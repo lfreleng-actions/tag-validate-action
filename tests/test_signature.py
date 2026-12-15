@@ -579,6 +579,7 @@ class TestSSHCertificateVerifiedKey:
         verify = Mock(spec=CompletedProcess)
         verify.stderr = verify_output
         verify.stdout = ""
+        verify.returncode = 0
         tag_object = Mock(spec=CompletedProcess)
         tag_object.stdout = _tag_object_with(signature)
 

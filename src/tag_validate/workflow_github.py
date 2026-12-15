@@ -91,7 +91,13 @@ class WorkflowGitHubMixin(WorkflowContext):
             logger.error(error_msg)
             return
         if not (signature_info.type in ["gpg", "ssh"] and signature_info.verified):
-            result.add_info("Skipping GitHub key verification (no valid signature)")
+            result.is_valid = False
+            error_msg = (
+                "GitHub key verification was required but the tag has no "
+                "verified signature"
+            )
+            result.add_error(error_msg)
+            logger.error(error_msg)
             return
 
         if not github_token:

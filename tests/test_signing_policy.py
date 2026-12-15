@@ -541,8 +541,8 @@ class TestWorkflowEnforcement:
 
         assert result.is_valid is False
         assert result.errors == [
-            "The signing key of an unverified SSH signature cannot be "
-            "confirmed; an allowed-signers file is needed"
+            "Tag has SSH signature but it is not verified; an allowed-signers "
+            "file or require_github is needed"
         ]
 
     @pytest.mark.asyncio
@@ -561,7 +561,7 @@ class TestWorkflowEnforcement:
         assert "not available to verify or measure" in result.errors[0]
 
     @pytest.mark.asyncio
-    async def test_unverified_ssh_remains_accepted_when_policy_is_off(self):
+    async def test_unverified_ssh_is_rejected_when_policy_is_off(self):
         signature = _signature("ecdsa-p256", None, "sha256", "ssh").model_copy(
             update={"verified": False}
         )
@@ -570,7 +570,10 @@ class TestWorkflowEnforcement:
             signature,
         )
 
-        assert result.is_valid is True, result.errors
+        assert result.is_valid is False
+        assert any(
+            "allowed-signers file or require_github" in error for error in result.errors
+        )
 
     @pytest.mark.asyncio
     async def test_skipped_without_signing_requirement(self):

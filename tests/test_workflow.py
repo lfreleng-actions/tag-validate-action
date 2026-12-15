@@ -404,6 +404,20 @@ class TestValidationWorkflow:
         unsigned_sig = SignatureInfo(type="unsigned", verified=False)
         assert workflow._check_signature_requirements(unsigned_sig, result) is False
 
+        # A GPG signature that was not verified must not satisfy the rule.
+        unverified_gpg = SignatureInfo(type="gpg", verified=False)
+        result_unverified_gpg = ValidationResult(tag_name="v1.2.3", config=config)
+        assert (
+            workflow._check_signature_requirements(
+                unverified_gpg, result_unverified_gpg
+            )
+            is False
+        )
+        assert any(
+            "GPG" in error and "not verified" in error
+            for error in result_unverified_gpg.errors
+        )
+
         # GPG unverifiable should FAIL (security risk - missing key)
         unverifiable_gpg_sig = SignatureInfo(
             type="gpg-unverifiable",
@@ -429,7 +443,7 @@ class TestValidationWorkflow:
             workflow._check_signature_requirements(invalid_sig, result_invalid) is False
         )
 
-        # SSH unverified should PASS (signature present, may not have allowed_signers)
+        # SSH unverified must fail until a signer verifies it.
         unverified_ssh_sig = SignatureInfo(
             type="ssh",
             verified=False,
@@ -440,7 +454,11 @@ class TestValidationWorkflow:
             workflow._check_signature_requirements(
                 unverified_ssh_sig, result_unverified_ssh
             )
-            is True
+            is False
+        )
+        assert any(
+            "allowed-signers file or require_github" in error
+            for error in result_unverified_ssh.errors
         )
 
         # Verified GPG signature should pass
@@ -469,6 +487,23 @@ class TestValidationWorkflow:
                 verified_ssh_sig, result_verified_ssh
             )
             is True
+        )
+
+    @pytest.mark.parametrize(
+        "config",
+        [
+            ValidationConfig(require_signed=True),
+            ValidationConfig(allowed_signature_types=["gpg"]),
+        ],
+    )
+    def test_unverified_gpg_rejected_with_legacy_and_type_rules(self, config):
+        workflow = ValidationWorkflow(config)
+        result = ValidationResult(tag_name="v1.2.3", config=config)
+        signature = SignatureInfo(type="gpg", verified=False)
+
+        assert workflow._check_signature_requirements(signature, result) is False
+        assert any(
+            "GPG" in error and "not verified" in error for error in result.errors
         )
 
     def test_check_signature_requirements_unsigned_required(self):

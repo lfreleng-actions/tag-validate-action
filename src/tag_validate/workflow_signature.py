@@ -60,6 +60,18 @@ class WorkflowSignatureMixin(WorkflowContext):
                 signature_info = verified
                 result.signature_info = signature_info
 
+            if github is not None and self._needs_github_ssh_verification(
+                signature_info
+            ):
+                verified = await self._verify_ssh_with_github(
+                    result, tag_name, signature_info, tag_info, github
+                )
+                if verified is None:
+                    result.is_valid = False
+                    return None
+                signature_info = verified
+                result.signature_info = signature_info
+
             if not self._check_signature_requirements(
                 signature_info, result
             ) or not self._check_signing_policy(signature_info, result):
@@ -265,6 +277,12 @@ class WorkflowSignatureMixin(WorkflowContext):
                 )
                 return False
 
+            if signature_info.type in {"gpg", "ssh"} and not signature_info.verified:
+                message = self._unverified_signature_error(signature_info.type)
+                result.add_error(message)
+                logger.warning(message)
+                return False
+
             # Type is allowed - check for any hard errors
             if signature_info.type == "invalid":
                 result.add_error("Tag signature is invalid or corrupted")
@@ -283,10 +301,8 @@ class WorkflowSignatureMixin(WorkflowContext):
             # - unsigned/lightweight: nothing to verify
             # - gpg-unverifiable: key missing (security risk)
             # - invalid: corrupted or tampered signature
-            # Anything else is accepted: verified GPG/SSH, or an SSH
-            # signature without an allowed_signers file to verify
-            # against. Signature info is already shown in a dedicated
-            # section
+            # Any GPG or SSH signature that reaches this point must be
+            # verified; signature info is shown in a dedicated section.
             rejections = {
                 "unsigned": (
                     "Tag must be signed but is unsigned",
@@ -314,14 +330,15 @@ class WorkflowSignatureMixin(WorkflowContext):
                 logger.warning(log_message)
                 return False
 
-            if not signature_info.verified:
-                # SSH signature without an allowed_signers file to
-                # verify against (acceptable when only requiring a
-                # signature to be present)
+            if signature_info.type in {"gpg", "ssh"} and not signature_info.verified:
+                message = self._unverified_signature_error(signature_info.type)
+                result.add_error(message)
                 logger.debug(
                     f"Signature present but not verified: type={signature_info.type}, "
                     f"signer={signature_info.signer_email}, key_id={signature_info.key_id}"
                 )
+                logger.warning(message)
+                return False
 
         # Check if unsigned is explicitly required
         elif self.config.require_unsigned and signature_info.type != "unsigned":
@@ -332,3 +349,11 @@ class WorkflowSignatureMixin(WorkflowContext):
         # Ambivalent - accept any signature state
         # Signature info is already shown in dedicated section
         return True
+
+    @staticmethod
+    def _unverified_signature_error(signature_type: str) -> str:
+        """Explain why a present but unverified signature cannot satisfy a rule."""
+        message = f"Tag has {signature_type.upper()} signature but it is not verified"
+        if signature_type == "ssh":
+            message += "; an allowed-signers file or require_github is needed"
+        return message

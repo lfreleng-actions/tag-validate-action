@@ -245,7 +245,8 @@ preset.
 When a check is active, the signature must be verified to pass the policy.
 SSH requires an allowed-signers file (for example, a committed
 `.ssh-allowed-signers`, `gpg.ssh.allowedSignersFile` or
-`~/.ssh/allowed_signers`); GPG requires the signer's public key (for example,
+`~/.ssh/allowed_signers`) or `require_github` to verify against the account's
+GitHub SSH signing keys. GPG requires the signer's public key (for example,
 `--trusted-gpg-keys`). Facts from unverified signatures are still reported,
 but represent claims rather than confirmed facts.
 

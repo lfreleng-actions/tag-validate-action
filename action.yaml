@@ -34,9 +34,11 @@ inputs:
     description: >-
       Signature requirement (comma-separated for multiple, e.g., 'gpg,ssh'):
       - gpg: Require verified GPG signature
-      - ssh: Require verified SSH signature
+      - ssh: Require verified SSH signature (use an allowed-signers file or
+        require_github to verify against GitHub SSH signing keys)
       - gpg-unverifiable: Accept GPG signature without verification
       - unsigned: Must be unsigned
+      An unverified SSH or GPG signature does not satisfy a requirement.
       Omit for no signature requirement.
     required: false
     default: ''
@@ -99,7 +101,9 @@ inputs:
   require_github:
     description: >-
       Requires that the signing key is registered to a GitHub account.
-      Requires a GitHub token.
+      An unverified SSH signature is verified against the resolved
+      account's GitHub SSH signing keys. Fails if the signature cannot be
+      verified. Requires a GitHub token.
     required: false
     default: 'false'
   require_gerrit:
@@ -116,6 +120,8 @@ inputs:
       GitHub username(s) or email address(es) that must own the signing key
       (comma or space-separated for multiple, e.g., 'octocat,monalisa' or
       'user@example.com').
+      An unverified SSH signature is verified against these accounts'
+      GitHub SSH signing keys; validation fails if it cannot be verified.
       Requires a GitHub token. When specified, require_github is implied.
     required: false
     default: ''
