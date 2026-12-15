@@ -530,9 +530,6 @@ class TestWorkflowEnforcement:
         assert result.is_valid is True, result.errors
 
     @pytest.mark.asyncio
-    @pytest.mark.xfail(
-        strict=True, reason="issue #481 rejects unverified SSH signatures"
-    )
     async def test_cnsa_policy_rejects_unverified_ssh_signature(self):
         signature = _signature("rsa", 4096, "sha512", "ssh").model_copy(
             update={"verified": False}
@@ -564,7 +561,7 @@ class TestWorkflowEnforcement:
         assert "not available to verify or measure" in result.errors[0]
 
     @pytest.mark.asyncio
-    async def test_unverified_ssh_remains_accepted_when_policy_is_off(self):
+    async def test_unverified_ssh_is_rejected_when_policy_is_off(self):
         signature = _signature("ecdsa-p256", None, "sha256", "ssh").model_copy(
             update={"verified": False}
         )
@@ -573,7 +570,10 @@ class TestWorkflowEnforcement:
             signature,
         )
 
-        assert result.is_valid is True, result.errors
+        assert result.is_valid is False
+        assert any(
+            "allowed-signers file or require_github" in error for error in result.errors
+        )
 
     @pytest.mark.asyncio
     async def test_skipped_without_signing_requirement(self):

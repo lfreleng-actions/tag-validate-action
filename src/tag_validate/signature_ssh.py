@@ -273,7 +273,7 @@ class SshSignatureMixin:
     )
 
     async def _parse_ssh_signature(
-        self, tag_name: str, verify_output: str
+        self, tag_name: str, verify_output: str, returncode: int | None = None
     ) -> SignatureInfo:
         """
         Parse SSH signature information from git verify-tag output.
@@ -281,6 +281,7 @@ class SshSignatureMixin:
         Args:
             tag_name: Name of the tag
             verify_output: Output from git verify-tag
+            returncode: Exit status from git verify-tag, when available
 
         Returns:
             SignatureInfo with SSH details
@@ -299,10 +300,11 @@ class SshSignatureMixin:
             fingerprint = match.group(3)  # SHA256 fingerprint
             key_id = f"{key_type}:{fingerprint}"
 
-        # Check if signature is valid
-        # For SSH, look for the Good "git" signature message
-        # If allowedSignersFile is not configured, we can't verify but signature exists
-        is_valid = 'Good "git" signature' in verify_output
+        # A matched principal and a successful Git exit are both required:
+        # OpenSSH also prints "Good" when no allowed principal matched.
+        is_valid = bool(
+            match and "No principal matched." not in verify_output and returncode == 0
+        )
 
         # If allowedSignersFile error, we know there's a signature but can't verify it
         if "gpg.ssh.allowedSignersFile needs to be configured" in verify_output:

@@ -18,6 +18,7 @@ from tag_validate.models import (
     ValidationConfig,
     ValidationResult,
 )
+from tag_validate.signature import fingerprint_from_ssh_signature
 from tag_validate.workflow import ValidationWorkflow
 
 TAGGER_EMAIL = "tagger@example.org"
@@ -79,6 +80,7 @@ def ssh_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path 
     _run_git(repo, "config", "gpg.format", "ssh")
     _run_git(repo, "config", "user.signingkey", str(key))
     _run_git(repo, "tag", "-s", "v1.0.0", "-m", "Release v1.0.0")
+    monkeypatch.chdir(repo)
     return {
         "repo": repo,
         "key": key,
@@ -91,6 +93,7 @@ class FakeGitHub:
 
     def __init__(self) -> None:
         self.keys: dict[str, list[SSHKeyInfo]] = {}
+        self.authentication_keys: dict[str, list[str]] = {}
         self.emails: dict[str, str] = {}
         self.key_requests: list[str] = []
 
@@ -104,13 +107,16 @@ class FakeGitHub:
             )
         )
 
+    def register_authentication_key(self, username: str, public_key: str) -> None:
+        self.authentication_keys.setdefault(username, []).append(public_key)
+
 
 @pytest.fixture
 def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
     fake = FakeGitHub()
 
     async def enter(_self):
-        return fake
+        return _self
 
     async def leave(_self, *_args):
         return None
@@ -157,7 +163,7 @@ def _tamper_tag(repo: Path) -> None:
     _run_git(repo, "update-ref", "refs/tags/v1.0.0", tag_object)
 
 
-def _assert_signature_verified(result) -> SignatureInfo:
+def _assert_signature_verified(result: ValidationResult) -> SignatureInfo:
     assert result.signature_info is not None
     assert result.signature_info.type == "ssh"
     assert result.signature_info.verified
@@ -169,7 +175,6 @@ def _assert_signature_verified(result) -> SignatureInfo:
 class TestSSHSignatureRequirements:
     """Unverified SSH signatures no longer satisfy signing requirements."""
 
-    @pytest.mark.xfail(strict=True, reason="issue #481 changes fail-open SSH handling")
     def test_legacy_boolean_rejects_unverified_ssh(self):
         workflow = _workflow(Path.cwd(), require_signed=True)
         result = ValidationResult(tag_name="v1.0.0", config=workflow.config)
@@ -180,7 +185,6 @@ class TestSSHSignatureRequirements:
             "allowed-signers file or require_github" in error for error in result.errors
         )
 
-    @pytest.mark.xfail(strict=True, reason="issue #481 changes fail-open SSH handling")
     def test_type_list_rejects_unverified_ssh(self):
         workflow = _workflow(
             Path.cwd(), allowed_signature_types=["ssh", "gpg-unverifiable"]
@@ -203,7 +207,6 @@ class TestSSHSignatureRequirements:
 class TestGitHubSSHVerification:
     """GitHub signing-key verification must verify the SSH signature itself."""
 
-    @pytest.mark.xfail(strict=True, reason="issue #481 adds GitHub SSH verification")
     async def test_registered_key_verifies_and_satisfies_policy(self, ssh_repo, github):
         repo = ssh_repo["repo"]
         assert isinstance(repo, Path)
@@ -221,10 +224,83 @@ class TestGitHubSSHVerification:
 
         assert result.is_valid, result.errors
         signature = _assert_signature_verified(result)
+        assert signature.signer_email == TAGGER_EMAIL
         assert signature.signing_key_type == "ecdsa-p384"
         assert signature.signing_hash == "sha384"
         assert [key.username for key in result.key_verifications] == ["dev"]
         assert result.key_verifications[0].key_registered
+        assert result.key_verifications[0].user_email == TAGGER_EMAIL
+        assert github.key_requests == ["dev"]
+
+    async def test_registered_owner_key_verifies(self, ssh_repo, github):
+        repo = ssh_repo["repo"]
+        assert isinstance(repo, Path)
+        public_key = ssh_repo["public_key"]
+        assert isinstance(public_key, str)
+        github.register("dev", public_key)
+
+        result = await _workflow(
+            repo,
+            require_github=True,
+            allowed_signature_types=["ssh"],
+        ).validate_tag("v1.0.0", github_token=TOKEN, require_owners=["dev"])
+
+        assert result.is_valid, result.errors
+        _assert_signature_verified(result)
+        assert [key.username for key in result.key_verifications] == ["dev"]
+        assert github.key_requests == ["dev"]
+
+    async def test_certificate_is_looked_up_by_its_wrapped_plain_key(
+        self, ssh_repo, github, tmp_path
+    ):
+        repo = ssh_repo["repo"]
+        key = ssh_repo["key"]
+        public_key = ssh_repo["public_key"]
+        assert isinstance(repo, Path)
+        assert isinstance(key, Path)
+        assert isinstance(public_key, str)
+        ca = tmp_path / "ca"
+        subprocess.run(
+            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(ca)],
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            [
+                "ssh-keygen",
+                "-q",
+                "-s",
+                str(ca),
+                "-I",
+                "test-certificate",
+                "-n",
+                TAGGER_EMAIL,
+                f"{key}.pub",
+            ],
+            check=True,
+            capture_output=True,
+        )
+        _run_git(repo, "config", "user.signingkey", f"{key}-cert.pub")
+        _run_git(repo, "tag", "-f", "-s", "v1.0.0", "-m", "Release v1.0.0")
+        github.register("dev", public_key)
+        github.emails[TAGGER_EMAIL] = "dev"
+
+        result = await _workflow(
+            repo,
+            require_github=True,
+            allowed_signature_types=["ssh"],
+        ).validate_tag("v1.0.0", github_token=TOKEN)
+
+        assert not result.is_valid
+        tag_object = _tag_object(repo)
+        plain_fingerprint = fingerprint_from_ssh_signature(tag_object, plain=True)
+        assert plain_fingerprint is not None
+        assert fingerprint_from_ssh_signature(tag_object) != plain_fingerprint
+        assert github.key_requests == ["dev"]
+        assert any(
+            plain_fingerprint in error and "does not verify" in error
+            for error in result.errors
+        )
 
     @pytest.mark.parametrize(
         "registered_user,owners,tamper",
@@ -235,7 +311,6 @@ class TestGitHubSSHVerification:
             ("dev", None, True),
         ],
     )
-    @pytest.mark.xfail(strict=True, reason="issue #481 rejects unverified SSH tags")
     async def test_unregistered_or_bad_signature_fails(
         self, ssh_repo, github, registered_user, owners, tamper
     ):
@@ -262,7 +337,22 @@ class TestGitHubSSHVerification:
             for error in result.errors
         )
 
-    @pytest.mark.xfail(strict=True, reason="issue #481 adds temporary Git verification")
+    async def test_authentication_key_is_not_a_signing_key(self, ssh_repo, github):
+        repo = ssh_repo["repo"]
+        assert isinstance(repo, Path)
+        public_key = ssh_repo["public_key"]
+        assert isinstance(public_key, str)
+        github.register_authentication_key("dev", public_key)
+        github.emails[TAGGER_EMAIL] = "dev"
+
+        result = await _workflow(
+            repo, require_github=True, allowed_signature_types=["ssh"]
+        ).validate_tag("v1.0.0", github_token=TOKEN)
+
+        assert not result.is_valid
+        assert any("not registered to GitHub user @dev" in e for e in result.errors)
+        assert github.key_requests == ["dev"]
+
     async def test_temporary_allowed_signers_file_is_removed_on_failure(
         self, ssh_repo, github, monkeypatch
     ):
@@ -294,7 +384,6 @@ class TestGitHubSSHVerification:
         assert allowed_signers_paths
         assert all(not path.exists() for path in allowed_signers_paths)
 
-    @pytest.mark.xfail(strict=True, reason="issue #481 counts only a matched principal")
     async def test_allowed_signers_file_without_key_does_not_verify(
         self, ssh_repo, tmp_path
     ):
@@ -327,7 +416,7 @@ class TestGitHubSSHVerification:
     ):
         repo = ssh_repo["repo"]
         assert isinstance(repo, Path)
-        allowed = Path(ssh_repo["repo"].parent / "allowed_signers")
+        allowed = repo.parent / "allowed_signers"
         allowed.write_text(
             f'{TAGGER_EMAIL} namespaces="git" {ssh_repo["public_key"]}\n'
         )
@@ -341,9 +430,6 @@ class TestGitHubSSHVerification:
         assert result.signature_info.key_source != "github"
         assert github.key_requests == []
 
-    @pytest.mark.xfail(
-        strict=True, reason="issue #481 fails closed without verification"
-    )
     async def test_require_github_fails_closed_for_unverified_signature(self, ssh_repo):
         repo = ssh_repo["repo"]
         assert isinstance(repo, Path)

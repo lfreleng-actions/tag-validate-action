@@ -50,6 +50,7 @@ from .validation import TagValidator
 from .workflow_gates import WorkflowGatesMixin
 from .workflow_gerrit import WorkflowGerritMixin
 from .workflow_github_gpg import WorkflowGitHubGpgMixin
+from .workflow_github_ssh import WorkflowGitHubSshMixin
 from .workflow_location import WorkflowLocationMixin
 from .workflow_signature import WorkflowSignatureMixin
 from .workflow_summary import WorkflowSummaryMixin
@@ -73,6 +74,7 @@ class ValidationWorkflow(
     WorkflowGatesMixin,
     WorkflowGerritMixin,
     WorkflowGitHubGpgMixin,
+    WorkflowGitHubSshMixin,
     WorkflowLocationMixin,
     WorkflowSignatureMixin,
     WorkflowSummaryMixin,
